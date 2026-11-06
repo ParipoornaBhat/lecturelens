@@ -10,34 +10,67 @@ import { testProvidersAction, type ProviderCheck } from "@/server/actions/ai";
 export function ProviderTest() {
   const [checks, setChecks] = useState<ProviderCheck[] | null>(null);
   const [busy, setBusy] = useState(false);
+
   return (
     <div>
-      <Button
-        variant="outline"
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          try {
-            const r = await testProvidersAction();
-            if (r.ok) setChecks(r.checks);
-            else toast.error(r.error);
-          } catch (err) {
-            toast.error((err as Error).message);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        {busy ? <Loader2 className="animate-spin" /> : <FlaskConical />} Test connections
-      </Button>
+      <div className="flex items-center gap-3">
+        <Button
+          variant="outline"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              const r = await testProvidersAction();
+              if (r.ok) {
+                setChecks(r.checks);
+                const passed = r.checks.filter((c) => c.ok).length;
+                toast.success(`Tested ${r.checks.length} providers (${passed} healthy).`);
+              } else {
+                toast.error(r.error);
+              }
+            } catch (err) {
+              toast.error((err as Error).message);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? <Loader2 className="animate-spin" /> : <FlaskConical />} Test providers
+        </Button>
+        {checks && (
+          <span className="text-xs text-muted-foreground">
+            {checks.filter((c) => c.ok && !c.mock).length} live · {checks.filter((c) => c.mock).length} offline/mock · {checks.filter((c) => !c.ok).length} failing
+          </span>
+        )}
+      </div>
+
       {checks && (
         <ul className="mt-4 grid gap-2">
           {checks.map((c) => (
-            <li key={c.name} className={cn("rounded-lg border p-3 text-sm", !c.ok ? "border-destructive/40 bg-destructive/5" : c.mock ? "border-warning/40 bg-warning/8" : "border-success/40 bg-success/6")}>
+            <li
+              key={c.name}
+              className={cn(
+                "rounded-lg border p-3 text-sm transition-colors",
+                !c.ok
+                  ? "border-destructive/40 bg-destructive/5 text-destructive-foreground"
+                  : c.mock
+                    ? "border-warning/40 bg-warning/8 text-foreground"
+                    : "border-success/40 bg-success/6 text-foreground",
+              )}
+            >
               <div className="flex items-center gap-2">
-                {!c.ok ? <XCircle className="size-4 text-destructive" /> : c.mock ? <TriangleAlert className="size-4 text-warning-foreground dark:text-warning" /> : <CheckCircle2 className="size-4 text-success" />}
+                {!c.ok ? (
+                  <XCircle className="size-4 shrink-0 text-destructive" />
+                ) : c.mock ? (
+                  <TriangleAlert className="size-4 shrink-0 text-warning-foreground dark:text-warning" />
+                ) : (
+                  <CheckCircle2 className="size-4 shrink-0 text-success" />
+                )}
                 <span className="font-medium">{c.name}</span>
-                <span className="ml-auto font-mono text-xs text-muted-foreground">{c.provider}{c.latencyMs != null ? ` · ${c.latencyMs} ms` : ""}</span>
+                <span className="ml-auto font-mono text-xs text-muted-foreground">
+                  {c.provider}
+                  {c.latencyMs != null ? ` · ${c.latencyMs} ms` : ""}
+                </span>
               </div>
               <p className="mt-1 text-xs text-muted-foreground">{c.detail}</p>
             </li>

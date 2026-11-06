@@ -3,6 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { aiConfig, openRouterHeaders } from "../config";
+import { ChainedStructuredModel } from "../chain";
 
 import { notesPrompt, notesSummaryPrompt, notesTopicsPrompt, PROMPT_VERSIONS, qaPrompt, quizPrompt, studyAidsPrompt, SYSTEM_GROUNDED } from "./prompts";
 import {
@@ -26,7 +27,7 @@ export interface StructuredModel {
   readonly model: string;
   /** Local/small models do better with several short requests than one long one. */
   readonly prefersSmallRequests?: boolean;
-  generate<T>(opts: { system: string; prompt: string; schema: z.ZodType<T>; maxTokens?: number }): Promise<{ data: T; inputTokens?: number; outputTokens?: number; /** Model that actually answered (after fallbacks). */ model?: string }>;
+  generate<T>(opts: { system: string; prompt: string; schema: z.ZodType<T>; maxTokens?: number }): Promise<{ data: T; inputTokens?: number; outputTokens?: number; /** Model that actually answered (after fallbacks). */ model?: string; provider?: string }>;
 }
 
 export class GenerationError extends Error {
@@ -296,8 +297,8 @@ export class LlmGenerators implements LectureNotesGenerator, QuizGenerator, Lect
   constructor(private llm: StructuredModel) {
     this.parallel = !llm.prefersSmallRequests;
   }
-  private meta(version: string, r: { inputTokens?: number; outputTokens?: number; model?: string }): GenerationMeta {
-    return { provider: this.llm.provider, model: r.model ?? this.llm.model, promptVersion: version, isMock: false, inputTokens: r.inputTokens, outputTokens: r.outputTokens };
+  private meta(version: string, r: { inputTokens?: number; outputTokens?: number; model?: string; provider?: string }): GenerationMeta {
+    return { provider: r.provider ?? this.llm.provider, model: r.model ?? this.llm.model, promptVersion: version, isMock: false, inputTokens: r.inputTokens, outputTokens: r.outputTokens };
   }
   async generateNotes(src: LectureSources) {
     if (!this.llm.prefersSmallRequests) {
@@ -346,6 +347,17 @@ export function configuredModel(): StructuredModel | null {
   if (provider === "anthropic") return new AnthropicModel(apiKey, llm.models[0]);
   if (provider === "openai-compatible" || provider === "openrouter") return new OpenAICompatibleModel(apiKey, llm.models, llm.baseUrl, provider);
   if (provider === "ollama") return new OllamaModel(llm.models[0], (process.env.OLLAMA_BASE_URL || "http://localhost:11434"), Number(process.env.OLLAMA_NUM_CTX || 8192));
+  const hasKeys = Boolean(
+    process.env.AI_TEXT_CHAIN ||
+    process.env.GROQ_API_KEY ||
+    process.env.GEMINI_API_KEY ||
+    process.env.OPENROUTER_API_KEY ||
+    process.env.OPENAI_COMPATIBLE_API_KEY ||
+    process.env.LLM_API_KEY
+  );
+  if (hasKeys) {
+    return new ChainedStructuredModel();
+  }
   return null;
 }
 

@@ -1,4 +1,4 @@
-﻿import { z } from "zod";
+import { z } from "zod";
 
 /**
  * Server environment, validated once on first access. Import only from server code.
@@ -24,21 +24,48 @@ const schema = z
 
     QUEUE_DRIVER: z.enum(["postgres", "bullmq"]).default("postgres"),
     REDIS_URL: z.string().optional(),
+    WORKER_CONCURRENCY: z.coerce.number().int().positive().default(3),
+
+    /** AI provider chain configuration */
+    AI_TEXT_CHAIN: z.string().default("groq,gemini,openrouter,extractive"),
+    AI_VISION_CHAIN: z.string().default("gemini,openrouter"),
+    AI_STT_CHAIN: z.string().default("groq,local-whisper"),
+
+    GROQ_API_KEY: z.string().optional(),
+    GROQ_TEXT_MODELS: z.string().optional(),
+    GROQ_VISION_MODELS: z.string().optional(),
+    GROQ_STT_MODELS: z.string().optional(),
+
+    GEMINI_API_KEY: z.string().optional(),
+    GEMINI_TEXT_MODELS: z.string().optional(),
+    GEMINI_VISION_MODELS: z.string().optional(),
+
+    OPENROUTER_API_KEY: z.string().optional(),
+    OPENROUTER_TEXT_MODELS: z.string().optional(),
+    OPENROUTER_VISION_MODELS: z.string().optional(),
+
+    OLLAMA_TEXT_MODELS: z.string().optional(),
+    OLLAMA_VISION_MODELS: z.string().optional(),
+
+    OPENAI_COMPATIBLE_API_KEY: z.string().optional(),
+    OPENAI_COMPATIBLE_BASE_URL: z.string().optional(),
+    OPENAI_COMPATIBLE_TEXT_MODELS: z.string().optional(),
+    OPENAI_COMPATIBLE_VISION_MODELS: z.string().optional(),
 
     /** local-whisper = offline Whisper on this machine (no API key); openai-compatible = hosted Whisper API. */
-    /** groq = Groq's hosted Whisper (free tier, very fast) â€“ a preset of openai-compatible. */
+    /** groq = Groq's hosted Whisper (free tier, very fast) – a preset of openai-compatible. */
     SPEECH_TO_TEXT_PROVIDER: z.enum(["mock", "openai-compatible", "local-whisper", "groq"]).default("mock"),
     /** Hugging Face ONNX Whisper model for local-whisper (base = fast on CPU; small = more accurate). */
     WHISPER_MODEL: z.string().default("onnx-community/whisper-base"),
     WHISPER_CACHE_DIR: z.string().optional(),
     SPEECH_TO_TEXT_API_KEY: z.string().optional(),
-    /** Defaults per provider: groq â†’ api.groq.com, openai-compatible â†’ api.openai.com. */
+    /** Defaults per provider: groq → api.groq.com, openai-compatible → api.openai.com. */
     SPEECH_TO_TEXT_BASE_URL: z.string().optional(),
-    /** Defaults per provider: groq â†’ whisper-large-v3-turbo, openai-compatible â†’ whisper-1. */
+    /** Defaults per provider: groq → whisper-large-v3-turbo, openai-compatible → whisper-1. */
     SPEECH_TO_TEXT_MODEL: z.string().optional(),
     SPEECH_TO_TEXT_LANGUAGE: z.string().optional(),
 
-    /** Board handwriting and blackboard photos â†’ text with a vision model. openrouter = free vision models. */
+    /** Board handwriting and blackboard photos → text with a vision model. openrouter = free vision models. */
     OCR_PROVIDER: z.enum(["mock", "openai-compatible", "openrouter"]).default("mock"),
     /** Falls back to LLM_API_KEY (handy when OCR and notes both use OpenRouter). */
     OCR_API_KEY: z.string().optional(),
@@ -87,15 +114,16 @@ const schema = z
     if (env.QUEUE_DRIVER === "bullmq" && !env.REDIS_URL) {
       ctx.addIssue({ code: "custom", path: ["REDIS_URL"], message: "REDIS_URL is required when QUEUE_DRIVER=bullmq" });
     }
-    if (env.LLM_PROVIDER !== "mock" && env.LLM_PROVIDER !== "ollama" && !env.LLM_API_KEY) {
-      ctx.addIssue({ code: "custom", path: ["LLM_API_KEY"], message: "LLM_API_KEY is required for a non-mock LLM provider" });
+    const hasAnyLlmKey = Boolean(env.LLM_API_KEY || env.GROQ_API_KEY || env.GEMINI_API_KEY || env.OPENROUTER_API_KEY);
+    if (env.LLM_PROVIDER !== "mock" && env.LLM_PROVIDER !== "ollama" && !hasAnyLlmKey) {
+      ctx.addIssue({ code: "custom", path: ["LLM_API_KEY"], message: "LLM_API_KEY (or provider key) is required for a non-mock LLM provider" });
     }
     if (env.MAIL_PROVIDER === "smtp" && !env.SMTP_URL) ctx.addIssue({ code: "custom", path: ["SMTP_URL"], message: "SMTP_URL is required when MAIL_PROVIDER=smtp" });
     if (env.MAIL_PROVIDER === "resend" && !env.RESEND_API_KEY) ctx.addIssue({ code: "custom", path: ["RESEND_API_KEY"], message: "RESEND_API_KEY is required when MAIL_PROVIDER=resend" });
-    if (env.OCR_PROVIDER !== "mock" && !env.OCR_API_KEY && !env.LLM_API_KEY) {
+    if (env.OCR_PROVIDER !== "mock" && !env.OCR_API_KEY && !hasAnyLlmKey) {
       ctx.addIssue({ code: "custom", path: ["OCR_API_KEY"], message: "OCR_API_KEY (or LLM_API_KEY) is required for a non-mock OCR provider" });
     }
-    if ((env.SPEECH_TO_TEXT_PROVIDER === "openai-compatible" || env.SPEECH_TO_TEXT_PROVIDER === "groq") && !env.SPEECH_TO_TEXT_API_KEY) {
+    if ((env.SPEECH_TO_TEXT_PROVIDER === "openai-compatible" || env.SPEECH_TO_TEXT_PROVIDER === "groq") && !env.SPEECH_TO_TEXT_API_KEY && !env.GROQ_API_KEY) {
       ctx.addIssue({
         code: "custom",
         path: ["SPEECH_TO_TEXT_API_KEY"],
@@ -127,7 +155,7 @@ export function env(): Env {
   if (cached) return cached;
   const parsed = schema.safeParse(process.env);
   if (!parsed.success) {
-    const details = parsed.error.issues.map((i) => `  â€¢ ${i.path.join(".")}: ${i.message}`).join("\n");
+    const details = parsed.error.issues.map((i) => `  • ${i.path.join(".")}: ${i.message}`).join("\n");
     throw new Error(`Invalid environment configuration:\n${details}\nSee .env.example for setup instructions.`);
   }
   cached = parsed.data;

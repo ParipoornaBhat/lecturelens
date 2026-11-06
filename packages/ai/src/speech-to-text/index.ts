@@ -1,6 +1,13 @@
-﻿import "server-only";
-import { aiConfig } from "../config";
-
+import "server-only";
+import { aiConfig, GROQ_BASE_URL } from "../config";
+import {
+  getSttChain,
+  getProviderSttModels,
+  PRESETS,
+  isCoolingDown,
+  setCooldown,
+  getCooldownRemaining,
+} from "../chain";
 import { LocalWhisperSpeechToText } from "./local-whisper";
 
 export type TranscriptionSegment = {
@@ -28,7 +35,7 @@ export interface SpeechToTextProvider {
   transcribe(input: { audio: Buffer; mimeType: string; durationMs: number; language?: string }): Promise<TranscriptionResult>;
 }
 
-/** Development provider â€“ produces clearly-labelled placeholder text, never presented as real. */
+/** Development provider – produces clearly-labelled placeholder text, never presented as real. */
 export class MockSpeechToText implements SpeechToTextProvider {
   readonly name = "mock";
   readonly isMock = true;
@@ -60,7 +67,7 @@ export class MockSpeechToText implements SpeechToTextProvider {
 
 /**
  * Works with any OpenAI-compatible `/audio/transcriptions` endpoint (OpenAI Whisper, Groq,
- * self-hosted faster-whisper servers, â€¦) via `verbose_json` segment timestamps.
+ * self-hosted faster-whisper servers, …) via `verbose_json` segment timestamps.
  */
 export class OpenAICompatibleSpeechToText implements SpeechToTextProvider {
   readonly name: string;
@@ -88,6 +95,14 @@ export class OpenAICompatibleSpeechToText implements SpeechToTextProvider {
       body: form,
       signal: AbortSignal.timeout(120_000),
     });
+    if (res.status === 429) {
+      const retryAfter = res.headers.get("retry-after");
+      const ms = retryAfter ? (Number(retryAfter) || 60) * 1000 : 60_000;
+      setCooldown(this.name, ms);
+      const err = new Error(`Speech-to-text rate limited (429)`);
+      (err as Error & { retryable?: boolean }).retryable = true;
+      throw err;
+    }
     if (!res.ok) {
       const body = await res.text().catch(() => "");
       const err = new Error(`Speech-to-text provider returned ${res.status}: ${body.slice(0, 300)}`);
@@ -120,23 +135,97 @@ export class OpenAICompatibleSpeechToText implements SpeechToTextProvider {
   }
 }
 
+/**
+ * Chained STT provider: falls back across AI_STT_CHAIN (e.g. groq -> local-whisper).
+ */
+export class ChainedSpeechToText implements SpeechToTextProvider {
+  readonly name = "chain";
+  readonly isMock = false;
+
+  async transcribe(input: { audio: Buffer; mimeType: string; durationMs: number; language?: string }): Promise<TranscriptionResult> {
+    const chain = getSttChain();
+    const errors: string[] = [];
+
+    for (const providerName of chain) {
+      if (providerName === "mock") return new MockSpeechToText().transcribe(input);
+
+      if (isCoolingDown(providerName)) {
+        errors.push(`${providerName}: cooling down (${Math.round(getCooldownRemaining(providerName) / 1000)}s)`);
+        continue;
+      }
+
+      if (providerName === "local-whisper") {
+        try {
+          const local = new LocalWhisperSpeechToText({
+            model: process.env.WHISPER_MODEL ?? "onnx-community/whisper-base",
+            cacheDir: process.env.WHISPER_CACHE_DIR,
+            language: input.language ?? process.env.SPEECH_TO_TEXT_LANGUAGE,
+          });
+          return await local.transcribe(input);
+        } catch (err) {
+          errors.push(`local-whisper: ${(err as Error).message}`);
+          continue;
+        }
+      }
+
+      const preset = PRESETS[providerName];
+      const apiKey = preset?.getApiKey() || process.env.SPEECH_TO_TEXT_API_KEY || "";
+      if (!apiKey) continue;
+
+      const models = getProviderSttModels(providerName);
+      const model = models[0] || "whisper-large-v3-turbo";
+
+      try {
+        const p = new OpenAICompatibleSpeechToText({
+          name: providerName,
+          baseUrl: preset?.baseUrl || GROQ_BASE_URL,
+          apiKey,
+          model,
+          language: input.language ?? process.env.SPEECH_TO_TEXT_LANGUAGE,
+        });
+        return await p.transcribe(input);
+      } catch (err) {
+        errors.push(`${providerName}: ${(err as Error).message}`);
+      }
+    }
+
+    if (process.env.NODE_ENV === "test" || process.env.SPEECH_TO_TEXT_PROVIDER === "mock") {
+      return new MockSpeechToText().transcribe(input);
+    }
+    throw new Error(`Speech-to-text chain exhausted: ${errors.join(" | ")}`);
+  }
+}
+
 let provider: SpeechToTextProvider | undefined;
 export function speechToText(): SpeechToTextProvider {
   if (provider) return provider;
-  const sttProvider = process.env.SPEECH_TO_TEXT_PROVIDER ?? "local-whisper";
-  const { stt } = aiConfig();
-  provider =
-    sttProvider === "openai-compatible" || sttProvider === "groq"
-      ? new OpenAICompatibleSpeechToText({
-          name: sttProvider,
-          baseUrl: stt.baseUrl,
-          apiKey: process.env.SPEECH_TO_TEXT_API_KEY || "",
-          model: stt.model,
-          language: process.env.SPEECH_TO_TEXT_LANGUAGE,
-        })
-      : sttProvider === "local-whisper"
-        ? new LocalWhisperSpeechToText({ model: process.env.WHISPER_MODEL ?? "onnx-community/whisper-base", cacheDir: process.env.WHISPER_CACHE_DIR, language: process.env.SPEECH_TO_TEXT_LANGUAGE })
-        : new MockSpeechToText();
+  const sttProvider = process.env.SPEECH_TO_TEXT_PROVIDER;
+  if (sttProvider === "mock") {
+    provider = new MockSpeechToText();
+    return provider;
+  }
+  if (sttProvider === "local-whisper") {
+    provider = new LocalWhisperSpeechToText({
+      model: process.env.WHISPER_MODEL ?? "onnx-community/whisper-base",
+      cacheDir: process.env.WHISPER_CACHE_DIR,
+      language: process.env.SPEECH_TO_TEXT_LANGUAGE,
+    });
+    return provider;
+  }
+  if (sttProvider === "groq" || sttProvider === "openai-compatible") {
+    const { stt } = aiConfig();
+    provider = new OpenAICompatibleSpeechToText({
+      name: sttProvider,
+      baseUrl: stt.baseUrl,
+      apiKey: process.env.GROQ_API_KEY || process.env.SPEECH_TO_TEXT_API_KEY || "",
+      model: stt.model,
+      language: process.env.SPEECH_TO_TEXT_LANGUAGE,
+    });
+    return provider;
+  }
+
+  // Default to chained STT provider
+  provider = new ChainedSpeechToText();
   return provider;
 }
 

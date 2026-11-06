@@ -1,7 +1,15 @@
 import "server-only";
 import { z } from "zod";
-import { aiConfig } from "./config";
-import { extractJson, GenerationError, OpenAICompatibleModel, repairJson } from "./generation/llm";
+import {
+  getVisionChain,
+  getProviderVisionModels,
+  PRESETS,
+  isCoolingDown,
+  setCooldown,
+  getCooldownRemaining,
+} from "./chain";
+import { openRouterHeaders } from "./config";
+import { extractJson, GenerationError, repairJson } from "./generation/llm";
 
 /** What a vision model read from one board page or blackboard photo. */
 export const boardReadingSchema = z.object({
@@ -27,43 +35,115 @@ Rules:
 Respond with one JSON object: {"text": string, "math": string[], "diagrams": string[], "confidence": number}.`;
 
 export function ocrEnabled() {
-  return (process.env.OCR_PROVIDER ?? "mock") !== "mock";
+  const prov = process.env.OCR_PROVIDER ?? "mock";
+  if (prov !== "mock") return true;
+  return Boolean(process.env.GEMINI_API_KEY || process.env.OPENROUTER_API_KEY || process.env.OCR_API_KEY);
 }
 
 /**
- * Read a board image with the configured vision model(s). Models are tried in order; free models
- * that are busy or return bad JSON fall through to the next one.
+ * Read a board image using the vision chain (AI_VISION_CHAIN=gemini,openrouter by default).
+ * Falls back to the next model, then the next provider on failure or 429 rate limit.
  */
-export async function readBoardImage(image: Buffer, mimeType: string, opts: { hint?: string } = {}): Promise<BoardReading & { model: string }> {
-  const { ocr } = aiConfig();
-  if (ocr.provider === "mock") throw new GenerationError("Handwriting recognition is off (OCR_PROVIDER=mock).", false);
-  const client = new OpenAICompatibleModel(ocr.apiKey, ocr.models, ocr.baseUrl, ocr.provider);
+export async function readBoardImage(
+  image: Buffer,
+  mimeType: string,
+  opts: { hint?: string } = {},
+): Promise<BoardReading & { model: string; provider: string }> {
+  if (!ocrEnabled()) {
+    throw new GenerationError("Handwriting recognition is off (OCR_PROVIDER=mock).", false);
+  }
+
+  const chain = getVisionChain();
   const dataUrl = `data:${mimeType};base64,${image.toString("base64")}`;
   const errors: string[] = [];
-  for (const model of ocr.models) {
-    try {
-      const r = await client.chat(
-        model,
-        [
-          { role: "system", content: SYSTEM },
-          {
-            role: "user",
-            content: [
-              { type: "text", text: `Transcribe this board.${opts.hint ? ` Context: ${opts.hint}.` : ""} Reply with JSON only.` },
-              { type: "image_url", image_url: { url: dataUrl } },
-            ],
-          },
-        ],
-        { maxTokens: 4000, timeoutMs: 120_000 },
-      );
-      const parsed = boardReadingSchema.safeParse(repairJson(extractJson(r.content)));
-      if (parsed.success) return { ...parsed.data, model: r.usedModel };
-      errors.push(`${model}: unexpected format`);
-    } catch (err) {
-      errors.push((err as Error).message);
-      if (err instanceof GenerationError && !err.retryable) throw err;
+
+  for (const providerName of chain) {
+    if (providerName === "mock" || providerName === "off") continue;
+
+    if (isCoolingDown(providerName)) {
+      errors.push(`${providerName}: cooling down (${Math.round(getCooldownRemaining(providerName) / 1000)}s)`);
+      continue;
     }
+
+    const preset = PRESETS[providerName];
+    if (!preset) continue;
+
+    const apiKey = preset.getApiKey();
+    if (!apiKey && providerName !== "ollama") continue;
+
+    const models = getProviderVisionModels(providerName);
+    if (!models.length) continue;
+
+    let provider429 = false;
+
+    for (const model of models) {
+      try {
+        const res = await fetch(`${preset.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+            ...openRouterHeaders(preset.baseUrl),
+          },
+          body: JSON.stringify({
+            model,
+            max_tokens: 4000,
+            temperature: 0.2,
+            response_format: { type: "json_object" },
+            messages: [
+              { role: "system", content: SYSTEM },
+              {
+                role: "user",
+                content: [
+                  { type: "text", text: `Transcribe this board.${opts.hint ? ` Context: ${opts.hint}.` : ""} Reply with JSON only.` },
+                  { type: "image_url", image_url: { url: dataUrl } },
+                ],
+              },
+            ],
+          }),
+          signal: AbortSignal.timeout(120_000),
+        });
+
+        if (res.status === 429) {
+          const retryAfter = res.headers.get("retry-after");
+          const ms = retryAfter ? (Number(retryAfter) || 60) * 1000 : 60_000;
+          setCooldown(providerName, ms);
+          errors.push(`${providerName}/${model}: 429 rate limit (cooling down)`);
+          provider429 = true;
+          break;
+        }
+
+        if (!res.ok) {
+          const body = (await res.text().catch(() => "")).slice(0, 200);
+          errors.push(`${providerName}/${model}: HTTP ${res.status} ${body}`);
+          continue;
+        }
+
+        const json = (await res.json().catch(() => null)) as {
+          model?: string;
+          error?: { message?: string };
+          choices?: { message?: { content?: string | null } }[];
+        } | null;
+
+        if (!json || json.error) {
+          errors.push(`${providerName}/${model}: ${json?.error?.message ?? "empty reply"}`);
+          continue;
+        }
+
+        const content = json.choices?.[0]?.message?.content ?? "";
+        const parsed = boardReadingSchema.safeParse(repairJson(extractJson(content)));
+        if (parsed.success) {
+          return { ...parsed.data, model: json.model ?? model, provider: providerName };
+        }
+        errors.push(`${providerName}/${model}: invalid schema output`);
+      } catch (err) {
+        errors.push(`${providerName}/${model}: ${(err as Error).message}`);
+      }
+    }
+
+    if (provider429) continue;
   }
+
   throw new GenerationError(`Couldn't read the board image. ${errors.slice(-3).join(" | ")}`.slice(0, 600), true);
 }
 
