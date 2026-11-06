@@ -46,3 +46,6 @@ next-env.d.ts
 /storage-test
 /test-results
 /playwright-report
+/demo/output/raw
+/demo/output/audio
+

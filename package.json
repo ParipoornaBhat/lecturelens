@@ -15,7 +15,11 @@
     "db:generate": "pnpm --filter @lecturelens/db db:generate",
     "db:migrate": "pnpm --filter @lecturelens/db db:migrate",
     "db:seed": "pnpm --filter @lecturelens/db db:seed",
-    "db:studio": "pnpm --filter @lecturelens/db db:studio"
+    "db:seed:demo": "pnpm --filter @lecturelens/db db:seed:demo",
+    "db:studio": "pnpm --filter @lecturelens/db db:studio",
+    "demo:video": "tsx demo/index.ts",
+    "demo:video:core": "tsx demo/core/index.ts",
+    "demo:video:tour": "tsx demo/index.ts --only=tour"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.4.0",
