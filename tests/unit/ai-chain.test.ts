@@ -5,7 +5,6 @@ import { db } from "@lecturelens/db";
 import { institutions } from "@lecturelens/db/schema";
 import {
   ChainedStructuredModel,
-  setCooldown,
   isCoolingDown,
   getCooldownRemaining,
   clearCooldowns,
@@ -36,7 +35,7 @@ describe("AI provider fallback chain & cooldown", () => {
 
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (url: string, init: RequestInit) => {
+      vi.fn(async (url: string, _init: RequestInit) => {
         attemptedUrls.push(url);
 
         // 1. Groq returns 429 Rate Limit with retry-after header

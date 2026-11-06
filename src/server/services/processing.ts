@@ -1,8 +1,11 @@
+import { createHash } from "node:crypto";
 import "server-only";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, notInArray, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db";
 import {
   aiGenerationRuns,
+  courseOfferings,
+  courses,
   flashcards,
   glossaryTerms,
   lectureAudioChunks,
@@ -30,8 +33,9 @@ import { readFileAsset } from "./files";
 import type { AuthUser } from "@/lib/auth/session";
 import { createLogger } from "@/lib/logging";
 import { enqueue } from "@/lib/queue";
-import { audit } from "../audit";
-import { AppError } from "../errors";
+import { audit } from "@/server/audit";
+import { AppError } from "@/server/errors";
+import { assertWithinLimits } from "./limits";
 import { loadLectureSources } from "./sources";
 import { queueMissingTranscription } from "./transcript";
 
@@ -70,6 +74,22 @@ export async function startProcessing(user: AuthUser | null, lectureId: string, 
     .where(and(eq(processingJobs.sessionId, lectureId), inArray(processingJobs.status, ["queued", "running"])));
   if (running) throw new AppError("CONFLICT", "Processing is already running for this lecture.");
 
+  let institutionId = user?.institutionId;
+  if (!institutionId) {
+    const [instRow] = await db
+      .select({ institutionId: courses.institutionId })
+      .from(lectureSessions)
+      .innerJoin(courseOfferings, eq(courseOfferings.id, lectureSessions.offeringId))
+      .innerJoin(courses, eq(courses.id, courseOfferings.courseId))
+      .where(eq(lectureSessions.id, lectureId))
+      .limit(1);
+    institutionId = instRow?.institutionId;
+  }
+  if (institutionId) {
+    const durationInSeconds = Math.round((lecture.activeMs ?? 0) / 1000);
+    await assertWithinLimits(institutionId, "ai_minutes", Math.ceil(durationInSeconds / 60));
+  }
+
   const job = await db.transaction(async (tx) => {
     const [j] = await tx.insert(processingJobs).values({ sessionId: lectureId, kind, requestedById: user?.id ?? null }).returning();
     await tx.insert(processingJobSteps).values(STEPS[kind].map((key, position) => ({ jobId: j.id, key, position })));
@@ -83,17 +103,21 @@ export async function startProcessing(user: AuthUser | null, lectureId: string, 
 }
 
 /** Retry a failed job from its failed step. Completed steps are not repeated. */
-export async function retryProcessing(user: AuthUser, lectureId: string, jobId: string) {
+export async function retryProcessing(user: AuthUser, lectureId: string, jobId: string, stepId?: string) {
   const [job] = await db.select().from(processingJobs).where(and(eq(processingJobs.id, jobId), eq(processingJobs.sessionId, lectureId)));
   if (!job) throw new AppError("NOT_FOUND", "Job not found");
-  if (job.status !== "failed") throw new AppError("CONFLICT", "Only failed jobs can be retried.");
+  if (job.status !== "failed" && !stepId) throw new AppError("CONFLICT", "Only failed jobs can be retried.");
   await db.transaction(async (tx) => {
-    await tx.update(processingJobSteps).set({ status: "pending", error: null }).where(and(eq(processingJobSteps.jobId, jobId), inArray(processingJobSteps.status, ["failed", "running"])));
+    if (stepId) {
+      await tx.update(processingJobSteps).set({ status: "pending", error: null }).where(and(eq(processingJobSteps.jobId, jobId), eq(processingJobSteps.id, stepId)));
+    } else {
+      await tx.update(processingJobSteps).set({ status: "pending", error: null }).where(and(eq(processingJobSteps.jobId, jobId), inArray(processingJobSteps.status, ["failed", "running"])));
+    }
     await tx.update(processingJobs).set({ status: "queued", error: null }).where(eq(processingJobs.id, jobId));
     if (job.kind === "end_of_lecture") await tx.update(lectureSessions).set({ status: "processing" }).where(eq(lectureSessions.id, lectureId));
   });
   await enqueue("process-lecture", { jobId }, { dedupeKey: `job:${jobId}`, maxAttempts: 10 });
-  await audit({ institutionId: user.institutionId, actorId: user.id, action: "lecture.process.retry", entityType: "lecture", entityId: lectureId, metadata: { jobId } });
+  await audit({ institutionId: user.institutionId, actorId: user.id, action: "lecture.process.retry", entityType: "lecture", entityId: lectureId, metadata: { jobId, stepId } });
 }
 
 export async function latestJob(lectureId: string) {
@@ -123,7 +147,7 @@ export async function runProcessingJob(jobId: string, ctx: { attempt: number; ma
 
   const pending = steps.filter((s) => s.status !== "completed" && s.status !== "skipped");
   // Notes, quiz and study aids only read the lecture, so hosted models can write them concurrently
-  // (≈3× faster). A local model on one GPU gains nothing from that, so it runs them in order.
+  // (â‰ˆ3Ã— faster). A local model on one GPU gains nothing from that, so it runs them in order.
   const concurrent = generators().parallel === true;
   for (let i = 0; i < pending.length; ) {
     let group = [pending[i]];
@@ -171,7 +195,7 @@ export async function runProcessingJob(jobId: string, ctx: { attempt: number; ma
       if (finalAttempt) {
         await db.update(processingJobs).set({ status: "failed", error: `${STEP_LABEL[step.key]}: ${message}`.slice(0, 1000) }).where(eq(processingJobs.id, jobId));
         if (job.kind === "end_of_lecture") await db.update(lectureSessions).set({ status: "ended" }).where(eq(lectureSessions.id, job.sessionId));
-        await notifyFaculty(job.sessionId, "Processing needs attention", `“${STEP_LABEL[step.key]}” failed: ${message.slice(0, 140)}. You can retry from the lecture page.`);
+        await notifyFaculty(job.sessionId, "Processing needs attention", `â€œ${STEP_LABEL[step.key]}â€ failed: ${message.slice(0, 140)}. You can retry from the lecture page.`);
         log.error("processing step failed", { jobId, step: step.key, err });
         throw Object.assign(new Error(message), { permanent: true });
       }
@@ -221,11 +245,11 @@ async function verifyCapture(lectureId: string) {
   const chunks = await db.select({ status: lectureAudioChunks.status }).from(lectureAudioChunks).where(eq(lectureAudioChunks.sessionId, lectureId));
   const pending = chunks.filter((c) => c.status === "received" || c.status === "transcribing").length;
   if (pending) throw new Waiting(`Waiting for ${pending} audio chunk${pending === 1 ? "" : "s"} to finish transcribing`);
-  return { chunks: chunks.length, failedChunks: chunks.filter((c) => c.status === "failed").length };
+  return { chunks: chunks.length, failedChunks: chunks.filter((c) => c.status === "failed").length, provider: "speech-to-text" };
 }
 
 /**
- * Whiteboard → text. Typed text objects are exact. Handwriting and blackboard photos are read by the
+ * Whiteboard â†’ text. Typed text objects are exact. Handwriting and blackboard photos are read by the
  * OCR vision model (OCR_PROVIDER) and always marked for faculty review; without OCR, or when it
  * fails, those pages are flagged for faculty to describe instead of guessing.
  */
@@ -249,12 +273,24 @@ async function extractBoard(lectureId: string) {
   const snaps = ocrEnabled() ? new Map((await latestSnapshots(lectureId)).map((s) => [s.pageId, s])) : new Map<string, { fileAssetId: string; id?: string }>();
   const toRead = pages.filter((p) => ((strokesOn.get(p.id) ?? 0) > 0 || p.isPhoto) && !hasCorrection.has(p.id));
   // Read pages a few at a time: fast, but gentle on free-tier rate limits.
+  const existingExtractions = await db
+    .select()
+    .from(whiteboardExtractions)
+    .where(and(inArray(whiteboardExtractions.pageId, ids), isNotNull(whiteboardExtractions.snapshotId)));
+  const cachedBySnap = new Map(existingExtractions.filter((e) => e.snapshotId).map((e) => [e.snapshotId!, e]));
+
   const readings = new Map<string, { content: string; confidence: number; model: string }>();
   for (let i = 0; i < toRead.length; i += 3) {
     await Promise.all(
       toRead.slice(i, i + 3).map(async (p) => {
         const snap = snaps.get(p.id);
         if (!snap) return;
+        if (snap.id && cachedBySnap.has(snap.id)) {
+          const cached = cachedBySnap.get(snap.id)!;
+          readings.set(p.id, { content: cached.content, confidence: cached.confidence ?? 0.8, model: cached.provider.replace(/^ocr:/, "") });
+          log.info("reusing cached board OCR", { lectureId, pageId: p.id, snapshotId: snap.id });
+          return;
+        }
         try {
           const file = await readFileAsset(snap.fileAssetId);
           if (!file) return;
@@ -272,7 +308,7 @@ async function extractBoard(lectureId: string) {
     const reading = readings.get(p.id);
     if (reading) {
       read++;
-      rows.push({ pageId: p.id, provider: `ocr:${reading.model}`.slice(0, 120), kind: "text", content: reading.content, confidence: reading.confidence, needsReview: true });
+      rows.push({ pageId: p.id, snapshotId: snaps.get(p.id)?.id ?? null, provider: `ocr:${reading.model}`.slice(0, 120), kind: "text", content: reading.content, confidence: reading.confidence, needsReview: true });
       continue;
     }
     if ((strokes > 0 || p.isPhoto) && !hasCorrection.has(p.id)) {
@@ -282,8 +318,8 @@ async function extractBoard(lectureId: string) {
         provider: "handwriting-pending",
         kind: "diagram",
         content: p.isPhoto
-          ? `Board photo on page ${p.position + 1} — type what's written so it can be used in the notes${ocrEnabled() ? " (automatic reading failed)" : ""}.`
-          : `Handwritten content on board page ${p.position + 1} (${strokes} strokes) — add a description so it can be used in the notes.`,
+          ? `Board photo on page ${p.position + 1} â€” type what's written so it can be used in the notes${ocrEnabled() ? " (automatic reading failed)" : ""}.`
+          : `Handwritten content on board page ${p.position + 1} (${strokes} strokes) â€” add a description so it can be used in the notes.`,
         confidence: 0,
         needsReview: true,
       });
@@ -293,7 +329,7 @@ async function extractBoard(lectureId: string) {
     await tx.delete(whiteboardExtractions).where(and(inArray(whiteboardExtractions.pageId, ids), sql`(${whiteboardExtractions.provider} in ('board-text', 'handwriting-pending') or ${whiteboardExtractions.provider} like 'ocr:%')`, isNull(whiteboardExtractions.correctedContent)));
     if (rows.length) await tx.insert(whiteboardExtractions).values(rows);
   });
-  return { pages: pages.length, pagesReadByOcr: read, pagesNeedingDescription: flagged };
+  return { pages: pages.length, pagesReadByOcr: read, pagesNeedingDescription: flagged, provider: ocrEnabled() ? "ocr:vision" : "board-text" };
 }
 
 /** Map generator source refs (slide/page numbers) to stored references (ids). */
@@ -316,12 +352,29 @@ function toSourceRefs(refs: GeneratedSourceRef[], src: LectureSources): SourceRe
 async function recordRun(tx: Tx, lectureId: string, stepId: string, task: string, meta: { provider: string; model: string | null; promptVersion: string; isMock: boolean; inputTokens?: number; outputTokens?: number }, latencyMs: number) {
   const [run] = await tx
     .insert(aiGenerationRuns)
-    .values({ sessionId: lectureId, jobStepId: stepId, task, provider: meta.provider, model: meta.model, promptVersion: meta.promptVersion, status: "completed", inputTokens: meta.inputTokens, outputTokens: meta.outputTokens, latencyMs, metadata: { extractive: meta.isMock } })
+    .values({ sessionId: lectureId, jobStepId: stepId, task, provider: meta.provider, model: meta.model, promptVersion: meta.promptVersion, status: "completed", inputTokens: meta.inputTokens, outputTokens: meta.outputTokens, latencyMs, metadata: { extractive: meta.isMock, sourceHash: (meta as { sourceHash?: string }).sourceHash } })
     .returning();
   return run;
 }
 
 async function generateNotes(lectureId: string, stepId: string, src: LectureSources) {
+  const rawInput = JSON.stringify({
+    title: src.title,
+    segments: src.segments.map((s) => s.text),
+    slides: src.slides.map((s) => s.body),
+    board: src.boardPages.flatMap((p) => p.texts),
+  });
+  const sourceHash = createHash("sha256").update(rawInput).digest("hex");
+
+  const [existingNote] = await db.select().from(lectureNotes).where(and(eq(lectureNotes.sessionId, lectureId), eq(lectureNotes.style, "detailed")));
+  if (existingNote?.generationRunId) {
+    const [lastRun] = await db.select().from(aiGenerationRuns).where(eq(aiGenerationRuns.id, existingNote.generationRunId));
+    if ((lastRun?.metadata as { sourceHash?: string })?.sourceHash === sourceHash) {
+      log.info("notes input unchanged (hash match); keeping current notes", { lectureId, sourceHash });
+      const count = await db.select({ n: sql<number>`count(*)::int` }).from(noteSections).where(eq(noteSections.noteId, existingNote.id));
+      return { sections: count[0]?.n ?? 0, provider: lastRun.provider, extractive: false, cached: true };
+    }
+  }
   if (!src.segments.length && !src.slides.length && !src.boardPages.some((p) => p.texts.length)) {
     // A retry after switching to a real speech-to-text provider: transcribe the stored audio, then continue.
     const queued = await queueMissingTranscription(lectureId);
@@ -341,7 +394,7 @@ async function generateNotes(lectureId: string, stepId: string, src: LectureSour
   const { output, meta } = result;
 
   return db.transaction(async (tx) => {
-    const run = await recordRun(tx, lectureId, stepId, "notes", meta, Date.now() - started);
+    const run = await recordRun(tx, lectureId, stepId, "notes", { ...meta, sourceHash }, Date.now() - started);
     const [existing] = await tx.select().from(lectureNotes).where(and(eq(lectureNotes.sessionId, lectureId), eq(lectureNotes.style, "detailed")));
     let noteId: string;
     if (existing) {
@@ -398,7 +451,7 @@ async function generateQuiz(lectureId: string, stepId: string, src: LectureSourc
       if (existing) await tx.update(quizSets).set({ status: "archived" }).where(eq(quizSets.id, existing.id));
       const [q] = await tx
         .insert(quizSets)
-        .values({ sessionId: lectureId, offeringId: lecture.offeringId, title: `Practice quiz · ${src.title}`, isRequired: existing?.isRequired ?? false, generationConfig: { runId: run.id, provider: meta.provider } })
+        .values({ sessionId: lectureId, offeringId: lecture.offeringId, title: `Practice quiz Â· ${src.title}`, isRequired: existing?.isRequired ?? false, generationConfig: { runId: run.id, provider: meta.provider } })
         .returning();
       quizId = q.id;
     }
@@ -468,8 +521,8 @@ export function questionFlags(q: { type: string; prompt: string; explanation: st
   if (q.type === "short_answer" && !q.accepted.length) flags.push("Short answer needs key points for marking");
   if (new Set(q.options.map((o) => o.text.trim().toLowerCase())).size !== q.options.length) flags.push("Duplicate options");
   if (!q.explanation?.trim()) flags.push("Missing explanation");
-  if (!q.sourceCount) flags.push("No source reference — check it was taught");
-  if (/\b(not|never|except)\b/i.test(q.prompt) && q.type === "mcq_single") flags.push("Negative wording — check it isn't a trick question");
+  if (!q.sourceCount) flags.push("No source reference â€” check it was taught");
+  if (/\b(not|never|except)\b/i.test(q.prompt) && q.type === "mcq_single") flags.push("Negative wording â€” check it isn't a trick question");
   return flags;
 }
 

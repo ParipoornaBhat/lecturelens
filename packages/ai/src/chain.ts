@@ -454,8 +454,6 @@ export async function testProvider(
   providerName: string,
 ): Promise<ProviderCheckResult> {
   const p = providerName.toLowerCase();
-  const preset = PRESETS[p];
-  const apiKey = preset?.getApiKey() ?? "";
   const keyPresent = isProviderKeyPresent(p);
   const cooldownActive = isCoolingDown(p);
   const cooldownSeconds = cooldownActive ? Math.ceil(getCooldownRemaining(p) / 1000) : 0;

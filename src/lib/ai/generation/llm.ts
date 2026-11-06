@@ -2,8 +2,9 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
-import { aiConfig, openRouterHeaders } from "@/lib/ai/config";
-import { env } from "@/lib/env";
+import { aiConfig, openRouterHeaders } from "../config";
+import { ChainedStructuredModel } from "@lecturelens/ai/chain";
+
 import { notesPrompt, notesSummaryPrompt, notesTopicsPrompt, PROMPT_VERSIONS, qaPrompt, quizPrompt, studyAidsPrompt, SYSTEM_GROUNDED } from "./prompts";
 import {
   notesOutputSchema,
@@ -26,7 +27,7 @@ export interface StructuredModel {
   readonly model: string;
   /** Local/small models do better with several short requests than one long one. */
   readonly prefersSmallRequests?: boolean;
-  generate<T>(opts: { system: string; prompt: string; schema: z.ZodType<T>; maxTokens?: number }): Promise<{ data: T; inputTokens?: number; outputTokens?: number; /** Model that actually answered (after fallbacks). */ model?: string }>;
+  generate<T>(opts: { system: string; prompt: string; schema: z.ZodType<T>; maxTokens?: number }): Promise<{ data: T; inputTokens?: number; outputTokens?: number; /** Model that actually answered (after fallbacks). */ model?: string; provider?: string }>;
 }
 
 export class GenerationError extends Error {
@@ -73,7 +74,15 @@ export class AnthropicModel implements StructuredModel {
  * sentence before it, and some ignore `response_format`.
  */
 export function extractJson(content: string): unknown {
-  const text = content.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+  const text = content
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/<thought>[\s\S]*?<\/thought>/gi, "")
+    .replace(/<reasoning>[\s\S]*?<\/reasoning>/gi, "")
+    .replace(/<think>[\s\S]*?(?=\{|\[|```)/gi, "")
+    .replace(/<thought>[\s\S]*?(?=\{|\[|```)/gi, "")
+    .replace(/<reasoning>[\s\S]*?(?=\{|\[|```)/gi, "")
+    .replace(/^(?:thinking(?:\s+process)?|thought|reasoning):[\s\S]*?(?=\{|\[|```)/im, "")
+    .trim();
   try {
     return JSON.parse(text);
   } catch {
@@ -128,11 +137,23 @@ export class OpenAICompatibleModel implements StructuredModel {
         signal: AbortSignal.timeout(opts.timeoutMs ?? 240_000),
       });
     } catch (err) {
-      throw new GenerationError(`Can't reach ${model}: ${(err as Error).message}`, true);
+      const isTimeout = (err as Error).name === "TimeoutError" || (err as Error).name === "AbortError";
+      if (isTimeout) {
+        throw new GenerationError(`Provider ${this.provider} (${model}) timed out after ${(opts.timeoutMs ?? 240_000) / 1000}s`, true);
+      }
+      throw new GenerationError(`Can't reach ${model} (${this.provider}): ${(err as Error).message}`, true);
     }
     if (!res.ok) {
       const body = (await res.text()).slice(0, 300);
-      throw new GenerationError(`${model} returned ${res.status}: ${body}`, res.status >= 500 || res.status === 429 || res.status === 408 || res.status === 404 || res.status === 400);
+      const retryAfter = res.headers.get("retry-after");
+      if (res.status === 429) {
+        const waitHint = retryAfter ? ` (Retry-After: ${retryAfter}s)` : "";
+        throw new GenerationError(`Provider ${this.provider} (${model}) rate limited (HTTP 429)${waitHint}: ${body}`, true);
+      }
+      if (res.status === 401 || res.status === 403) {
+        throw new GenerationError(`Provider ${this.provider} (${model}) authentication failed (HTTP ${res.status}). Check API key.`, false);
+      }
+      throw new GenerationError(`Provider ${this.provider} (${model}) error ${res.status}: ${body}`, res.status >= 500 || res.status === 408 || res.status === 404 || res.status === 400);
     }
     const json = (await res.json()) as {
       model?: string;
@@ -296,17 +317,43 @@ export class LlmGenerators implements LectureNotesGenerator, QuizGenerator, Lect
   constructor(private llm: StructuredModel) {
     this.parallel = !llm.prefersSmallRequests;
   }
-  private meta(version: string, r: { inputTokens?: number; outputTokens?: number; model?: string }): GenerationMeta {
-    return { provider: this.llm.provider, model: r.model ?? this.llm.model, promptVersion: version, isMock: false, inputTokens: r.inputTokens, outputTokens: r.outputTokens };
+  private meta(version: string, r: { inputTokens?: number; outputTokens?: number; model?: string; provider?: string }): GenerationMeta {
+    return { provider: r.provider ?? this.llm.provider, model: r.model ?? this.llm.model, promptVersion: version, isMock: false, inputTokens: r.inputTokens, outputTokens: r.outputTokens };
   }
+  private mapReduceSources(src: LectureSources): LectureSources {
+    const CHUNK_SIZE = 20;
+    const condensedSegments: typeof src.segments = [];
+    for (let i = 0; i < src.segments.length; i += CHUNK_SIZE) {
+      const chunk = src.segments.slice(i, i + CHUNK_SIZE);
+      const startMs = chunk[0].startMs;
+      const endMs = chunk[chunk.length - 1].endMs;
+      const tags = Array.from(new Set(chunk.flatMap((s) => s.tags)));
+      const text = chunk
+        .map((s) => s.text.trim())
+        .filter(Boolean)
+        .join(' ');
+      condensedSegments.push({
+        id: chunk[0].id,
+        startMs,
+        endMs,
+        text,
+        tags,
+        source: 'map-reduce',
+      });
+    }
+    return { ...src, segments: condensedSegments };
+  }
+
   async generateNotes(src: LectureSources) {
+    const isLong = src.durationMs >= 45 * 60_000 || src.segments.length > 40;
+    const effectiveSrc = isLong ? this.mapReduceSources(src) : src;
     if (!this.llm.prefersSmallRequests) {
-      const r = await this.llm.generate({ system: SYSTEM_GROUNDED, prompt: notesPrompt(src), schema: notesOutputSchema });
-      return { output: r.data, meta: this.meta(PROMPT_VERSIONS.notes, r) };
+      const r = await this.llm.generate({ system: SYSTEM_GROUNDED, prompt: notesPrompt(effectiveSrc), schema: notesOutputSchema });
+      return { output: r.data, meta: this.meta(isLong ? `${PROMPT_VERSIONS.notes}-mapreduce` : PROMPT_VERSIONS.notes, r) };
     }
     // Small/local models: two shorter requests are faster (fit in GPU memory) and more reliable.
-    const a = await this.llm.generate({ system: SYSTEM_GROUNDED, prompt: notesSummaryPrompt(src), schema: notesSummaryPartsSchema, maxTokens: 1800 });
-    const b = await this.llm.generate({ system: SYSTEM_GROUNDED, prompt: notesTopicsPrompt(src), schema: notesTopicPartsSchema, maxTokens: 4800 });
+    const a = await this.llm.generate({ system: SYSTEM_GROUNDED, prompt: notesSummaryPrompt(effectiveSrc), schema: notesSummaryPartsSchema, maxTokens: 1800 });
+    const b = await this.llm.generate({ system: SYSTEM_GROUNDED, prompt: notesTopicsPrompt(effectiveSrc), schema: notesTopicPartsSchema, maxTokens: 4800 });
     const quick = a.data.sections.filter((s) => s.part === "quick_revision");
     const questions = a.data.sections.filter((s) => s.part === "revision_questions");
     const structured = b.data.sections.filter((s) => s.part === "structured");
@@ -340,10 +387,24 @@ export class LlmGenerators implements LectureNotesGenerator, QuizGenerator, Lect
 }
 
 export function configuredModel(): StructuredModel | null {
-  const e = env();
+  const provider = process.env.LLM_PROVIDER;
+  const apiKey = process.env.LLM_API_KEY || "";
   const { llm } = aiConfig();
-  if (e.LLM_PROVIDER === "anthropic") return new AnthropicModel(e.LLM_API_KEY!, llm.models[0]);
-  if (e.LLM_PROVIDER === "openai-compatible" || e.LLM_PROVIDER === "openrouter") return new OpenAICompatibleModel(e.LLM_API_KEY!, llm.models, llm.baseUrl, e.LLM_PROVIDER);
-  if (e.LLM_PROVIDER === "ollama") return new OllamaModel(llm.models[0], e.OLLAMA_BASE_URL, e.OLLAMA_NUM_CTX);
+  if (provider === "anthropic") return new AnthropicModel(apiKey, llm.models[0]);
+  if (provider === "openai-compatible" || provider === "openrouter") return new OpenAICompatibleModel(apiKey, llm.models, llm.baseUrl, provider);
+  if (provider === "ollama") return new OllamaModel(llm.models[0], (process.env.OLLAMA_BASE_URL || "http://localhost:11434"), Number(process.env.OLLAMA_NUM_CTX || 8192));
+  const hasKeys = Boolean(
+    process.env.AI_TEXT_CHAIN ||
+    process.env.GROQ_API_KEY ||
+    process.env.GEMINI_API_KEY ||
+    process.env.OPENROUTER_API_KEY ||
+    process.env.OPENAI_COMPATIBLE_API_KEY ||
+    process.env.LLM_API_KEY
+  );
+  if (hasKeys) {
+    return new ChainedStructuredModel();
+  }
   return null;
 }
+
+

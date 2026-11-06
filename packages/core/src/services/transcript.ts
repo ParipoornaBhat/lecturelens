@@ -1,4 +1,4 @@
-﻿import "server-only";
+import "server-only";
 import { and, asc, eq, exists, gt, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { db } from "@lecturelens/db";

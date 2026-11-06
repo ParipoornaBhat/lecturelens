@@ -1,3 +1,5 @@
+import { generators } from "@lecturelens/ai/generation";
+import { loadLectureSources } from "./sources";
 ﻿import "server-only";
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -211,4 +213,89 @@ export async function saveAid(lectureId: string, input: z.infer<typeof aidSchema
 export async function deleteAid(lectureId: string, kind: "flashcard" | "glossary", id: string) {
   if (kind === "flashcard") await db.delete(flashcards).where(and(eq(flashcards.id, id), eq(flashcards.sessionId, lectureId)));
   else await db.delete(glossaryTerms).where(and(eq(glossaryTerms.id, id), eq(glossaryTerms.sessionId, lectureId)));
+}
+
+export async function regenerateSingleQuestion(lectureId: string, questionId: string) {
+  const { q, quiz } = await quizForQuestion(lectureId, questionId);
+  const existing = await db.select({ p: quizQuestions.prompt }).from(quizQuestions).where(eq(quizQuestions.quizId, quiz.id));
+  const avoid = existing.map((x) => x.p);
+  const src = await loadLectureSources(lectureId);
+  const { output } = await generators().generateQuiz(src, { count: 1, avoid });
+  const newQ = output.questions[0];
+  if (!newQ) throw new AppError("BAD_REQUEST", "Could not generate a replacement question.");
+
+  return db.transaction(async (tx) => {
+    await tx.delete(quizOptions).where(eq(quizOptions.questionId, questionId));
+    await tx
+      .update(quizQuestions)
+      .set({
+        type: newQ.type,
+        prompt: newQ.prompt,
+        answerSpec: { kind: newQ.kind, accepted: newQ.acceptedAnswers },
+        explanation: newQ.explanation,
+        difficulty: newQ.difficulty,
+        topic: newQ.topic,
+        qualityFlags: [],
+        needsReview: false,
+      })
+      .where(eq(quizQuestions.id, questionId));
+    if (newQ.options.length) {
+      await tx.insert(quizOptions).values(
+        newQ.options.map((o, j) => ({
+          questionId,
+          position: j,
+          text: o.text,
+          isCorrect: o.correct,
+        }))
+      );
+    }
+    return { id: questionId, prompt: newQ.prompt };
+  });
+}
+
+export async function reorderQuestions(lectureId: string, questionIds: string[]) {
+  if (!questionIds.length) return;
+  const { quiz } = await quizForQuestion(lectureId, questionIds[0]);
+  await db.transaction(async (tx) => {
+    for (let pos = 0; pos < questionIds.length; pos++) {
+      await tx
+        .update(quizQuestions)
+        .set({ position: pos })
+        .where(and(eq(quizQuestions.id, questionIds[pos]), eq(quizQuestions.quizId, quiz.id)));
+    }
+  });
+}
+
+export async function approveQuestion(lectureId: string, questionId: string) {
+  await quizForQuestion(lectureId, questionId);
+  await db
+    .update(quizQuestions)
+    .set({ needsReview: false, qualityFlags: [] })
+    .where(eq(quizQuestions.id, questionId));
+}
+
+export async function approveSection(lectureId: string, sectionId: string) {
+  const [row] = await db
+    .select({ s: noteSections })
+    .from(noteSections)
+    .innerJoin(lectureNotes, eq(lectureNotes.id, noteSections.noteId))
+    .where(and(eq(noteSections.id, sectionId), eq(lectureNotes.sessionId, lectureId)));
+  if (!row) throw new AppError("NOT_FOUND", "Section not found");
+  await db
+    .update(noteSections)
+    .set({ needsReview: false })
+    .where(eq(noteSections.id, sectionId));
+}
+
+export async function approveExtraction(lectureId: string, extractionId: string) {
+  const [row] = await db
+    .select({ id: whiteboardExtractions.id })
+    .from(whiteboardExtractions)
+    .innerJoin(whiteboardPages, eq(whiteboardPages.id, whiteboardExtractions.pageId))
+    .where(and(eq(whiteboardExtractions.id, extractionId), eq(whiteboardPages.sessionId, lectureId)));
+  if (!row) throw new AppError("NOT_FOUND", "Extraction not found");
+  await db
+    .update(whiteboardExtractions)
+    .set({ needsReview: false })
+    .where(eq(whiteboardExtractions.id, extractionId));
 }

@@ -6,39 +6,40 @@
 export function safeNext(
   next: string | null | undefined,
   appUrl: string,
-): string | null {
+  fallback = "/",
+): string {
   if (!next || typeof next !== "string") {
-    return null;
+    return fallback;
   }
 
   const trimmed = next.trim();
   if (!trimmed) {
-    return null;
+    return fallback;
   }
 
   // Reject literal backslashes (\) or encoded backslashes (%5C / %5c)
   if (trimmed.includes("\\") || /%5c/i.test(trimmed)) {
-    return null;
+    return fallback;
   }
 
   // Reject ASCII control characters (\x00-\x1F, \x7F)
   if (/[\x00-\x1F\x7F]/.test(trimmed)) {
-    return null;
+    return fallback;
   }
 
   // Reject if URI component decodes to backslash or control characters
   try {
     const decoded = decodeURIComponent(trimmed);
     if (decoded.includes("\\") || /[\x00-\x1F\x7F]/.test(decoded)) {
-      return null;
+      return fallback;
     }
   } catch {
-    return null;
+    return fallback;
   }
 
-  // Reject protocol-relative leading //
+  // Reject protocol-relative leading // or \
   if (trimmed.startsWith("//") || trimmed.startsWith("/\\") || trimmed.startsWith("\\")) {
-    return null;
+    return fallback;
   }
 
   try {
@@ -47,21 +48,21 @@ export function safeNext(
 
     // Only accept result when url.origin === new URL(appUrl).origin
     if (resolved.origin !== base.origin) {
-      return null;
+      return fallback;
     }
 
     // Must match protocol (prevent javascript:, data:, etc.)
     if (resolved.protocol !== base.protocol) {
-      return null;
+      return fallback;
     }
 
     const path = `${resolved.pathname}${resolved.search}${resolved.hash}`;
     if (!path.startsWith("/") || path.startsWith("//") || path.startsWith("/\\") || path.includes("\\")) {
-      return null;
+      return fallback;
     }
 
     return path;
   } catch {
-    return null;
+    return fallback;
   }
 }

@@ -1,4 +1,4 @@
-﻿import "server-only";
+import "server-only";
 import { and, asc, count, desc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@lecturelens/db";
 import {
@@ -27,6 +27,7 @@ import {
   users,
   whiteboardPages,
   whiteboardSnapshots,
+  transcriptSegments,
 } from "@lecturelens/db/schema";
 import { generators } from "@lecturelens/ai/generation";
 import { brand } from "../brand";
@@ -95,10 +96,20 @@ async function buildLectureView(l: typeof lectureSessions.$inferSelect, studentI
     db.select().from(studentQuestions).where(and(eq(studentQuestions.sessionId, l.id), eq(studentQuestions.studentId, a.studentId))).orderBy(asc(studentQuestions.createdAt)),
   ]);
   const sections = note ? await db.select().from(noteSections).where(eq(noteSections.noteId, note.id)).orderBy(asc(noteSections.position)) : [];
-  const aidStatus = preview ? undefined : "published" as const;
-  const [cards, terms] = await Promise.all([
+  const aidStatus = preview ? undefined : ("published" as const);
+  const [cards, terms, segments] = await Promise.all([
     db.select().from(flashcards).where(and(eq(flashcards.sessionId, l.id), aidStatus ? eq(flashcards.status, aidStatus) : undefined)).orderBy(asc(flashcards.position)),
     db.select().from(glossaryTerms).where(and(eq(glossaryTerms.sessionId, l.id), aidStatus ? eq(glossaryTerms.status, aidStatus) : undefined)).orderBy(asc(glossaryTerms.term)),
+    db
+      .select({
+        id: transcriptSegments.id,
+        startMs: transcriptSegments.startMs,
+        endMs: transcriptSegments.endMs,
+        text: sql<string>`coalesce(${transcriptSegments.correctedText}, ${transcriptSegments.rawText})`,
+      })
+      .from(transcriptSegments)
+      .where(eq(transcriptSegments.sessionId, l.id))
+      .orderBy(asc(transcriptSegments.startMs)),
   ]);
   const slides = decks.length ? await db.select().from(lectureSlides).where(inArray(lectureSlides.deckId, decks.map((d) => d.id))).orderBy(asc(lectureSlides.index)) : [];
   const snaps = pages.length
@@ -151,6 +162,7 @@ async function buildLectureView(l: typeof lectureSessions.$inferSelect, studentI
       .map((s) => ({ id: s.id, part: s.kind, heading: s.heading, body: s.bodyMarkdown, additional: s.isAdditionalAi, refs: s.sourceRefs })),
     decks: decks.map((d) => ({ id: d.id, title: d.title, kind: d.kind, fileAssetId: d.fileAssetId, slides: slides.filter((s) => s.deckId === d.id).map((s) => ({ index: s.index, title: s.title, body: s.bodyText })) })),
     boardPages: pages.map((p) => ({ id: p.id, position: p.position, title: p.title, snapshotAssetId: snaps.find((s) => s.pageId === p.id)?.assetId ?? null })),
+    transcript: segments.map((s) => ({ id: s.id, startMs: Number(s.startMs), endMs: Number(s.endMs), text: s.text })),
     quiz: quizInfo,
     flashcards: cards.map((c) => ({ id: c.id, front: c.front, back: c.back })),
     glossary: terms.map((t) => ({ id: t.id, term: t.term, definition: t.definition })),
@@ -181,7 +193,7 @@ const shuffle = <T,>(arr: T[], seed: number) => {
   return a;
 };
 
-/** Questions for taking the quiz â€“ never includes correct answers, rubrics or explanations. */
+/** Questions for taking the quiz – never includes correct answers, rubrics or explanations. */
 export async function getQuizForStudent(a: StudentAccess) {
   await assertAccess(a);
   const quiz = await publishedQuiz(a.lectureId);
@@ -336,7 +348,7 @@ export async function askLecture(a: StudentAccess, question: string) {
   return { id: row.id, answered: output.answered, answer: output.answer, sources: output.sources.map((s) => (s.type === "transcript" && s.startMs != null ? `at ${formatClock(s.startMs)}` : s.type === "slide" ? `slide ${s.number}` : `board page ${s.number}`)) };
 }
 
-/** "Still stuck? Ask the teacher" â€“ emails the teacher with the student's question. */
+/** "Still stuck? Ask the teacher" – emails the teacher with the student's question. */
 export async function askTeacher(a: StudentAccess, input: { question: string; questionId?: string }) {
   const { l, institutionId } = await assertAccess(a);
   const [[student], [faculty], [course], [{ recent }]] = await Promise.all([
@@ -363,19 +375,19 @@ export async function askTeacher(a: StudentAccess, input: { question: string; qu
     to: faculty.email,
     toName: faculty.name,
     replyTo: student.email,
-    subject: `Question about â€œ${l.title}â€ from ${student.name ?? "a student"}`,
+    subject: `Question about “${l.title}” from ${student.name ?? "a student"}`,
     kind: "ask_teacher",
     relatedId: row.id,
     html: emailLayout({
       brand: brand.name,
       institution: course.institution,
       heading: "A student has a question",
-      bodyHtml: `<p style="margin:0 0 10px;color:#6b7083;font-size:13px">${escapeHtml(course.code)} Â· ${escapeHtml(l.title)}</p>
+      bodyHtml: `<p style="margin:0 0 10px;color:#6b7083;font-size:13px">${escapeHtml(course.code)} · ${escapeHtml(l.title)}</p>
 <p style="margin:0 0 6px"><strong>${escapeHtml(student.name ?? student.email)}</strong>${student.roll ? ` (${escapeHtml(student.roll)})` : ""} asked:</p>
 <blockquote style="margin:0 0 12px;padding:10px 14px;background:#f4f5fa;border-left:3px solid #4338ca;border-radius:6px">${escapeHtml(row.question)}</blockquote>
 ${row.answer ? `<p style="margin:0 0 6px;color:#6b7083;font-size:13px">Answer they saw from the lecture:</p><p style="margin:0;color:#6b7083;font-size:13px;white-space:pre-line">${escapeHtml(row.answer.slice(0, 800))}</p>` : ""}`,
       cta: { href: link, label: "Reply in " + brand.name },
-      footer: "You can also reply to this email directly â€“ it goes to the student.",
+      footer: "You can also reply to this email directly – it goes to the student.",
     }),
     text: `${student.name ?? "A student"} asked about "${l.title}":\n\n${row.question}\n\nReply: ${link} (or reply to this email)`,
   });

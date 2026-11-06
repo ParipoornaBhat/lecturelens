@@ -80,7 +80,7 @@ export const quizOutputSchema = z.object({
     .array(
       z.object({
         kind: z.enum(QUIZ_KINDS),
-        type: z.enum(["mcq_single", "true_false", "fill_blank", "short_answer"]),
+        type: z.enum(["mcq_single", "mcq_multi", "true_false", "fill_blank", "short_answer"]),
         prompt: z.string(),
         options: z.array(z.object({ text: z.string(), correct: z.boolean() })).describe("MCQ: 4 options, exactly one correct · true_false: True/False · others: empty"),
         acceptedAnswers: z.array(z.string()).describe("fill_blank: accepted answers · short_answer: key points expected · others: empty"),

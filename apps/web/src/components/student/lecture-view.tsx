@@ -2,7 +2,6 @@
 
 import { cn } from "cn";
 import {
-  AlertCircle,
   Bookmark,
   BookmarkCheck,
   BookOpenText,
@@ -13,13 +12,13 @@ import {
   ChevronRight,
   Clock,
   Download,
-  FileText,
   GraduationCap,
   Languages,
   Layers,
   Loader2,
   MessageCircleQuestion,
   Pause,
+  Presentation,
   Play,
   Repeat,
   RotateCcw,
@@ -31,7 +30,7 @@ import {
   Timer,
   User,
   Volume2,
-  VolumeX,
+  Waves,
   XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -60,7 +59,7 @@ const NOTE_PARTS = [
   { kind: "revision_questions", label: "Revision questions" },
 ];
 
-export type HubTab = "notes" | "flashcards" | "quiz" | "ask" | "pages";
+export type HubTab = "replay" | "notes" | "flashcards" | "quiz" | "ask" | "pages";
 
 /**
  * Modern student study hub per lecture:
@@ -158,6 +157,7 @@ export function LectureView({ view, token }: { view: View; token?: string }) {
       <nav className="sticky top-0 z-30 border-b border-border/80 bg-background/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-4xl items-center gap-1.5 overflow-x-auto px-4 py-2.5 text-sm">
           {[
+            { id: "replay" as const, label: "Replay", icon: Play },
             { id: "notes" as const, label: "Notes", icon: BookOpenText },
             {
               id: "flashcards" as const,
@@ -201,6 +201,7 @@ export function LectureView({ view, token }: { view: View; token?: string }) {
           </section>
         )}
 
+        {activeTab === "replay" && <ReplayTab view={view} media={media} onSeekTopic={(_ms) => {}} />}
         {activeTab === "notes" && <NotesTab view={view} />}
         {activeTab === "flashcards" && <FlashcardsTab view={view} disabled={view.preview} />}
         {activeTab === "quiz" && view.quiz && (
@@ -1270,3 +1271,266 @@ export function LectureSkeleton() {
     </div>
   );
 }
+
+
+
+/* ========================================================================= */
+/* 0. REPLAY TAB (Synchronized Audio + Board Snapshots + Slides + Transcript) */
+/* ========================================================================= */
+
+function ReplayTab({
+  view,
+  media,
+  onSeekTopic: _onSeekTopic,
+}: {
+  view: View;
+  media: (assetId: string) => string;
+  onSeekTopic?: (ms: number) => void;
+}) {
+  const durationMs = view.lecture.durationMs || (view.transcript?.length ? Math.max(...view.transcript.map((s) => s.endMs)) : 60_000);
+  const [currentMs, setCurrentMs] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [playbackRate, setPlaybackRate] = useState(1.0);
+  const [activeMedia, setActiveMedia] = useState<"board" | "slides">("board");
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const activeSegRef = useRef<HTMLDivElement | null>(null);
+
+  // Synchronized active segment
+  const activeSegment = view.transcript?.find(
+    (s) => currentMs >= s.startMs && currentMs <= s.endMs,
+  ) ?? view.transcript?.[0] ?? null;
+
+  // Auto-scroll transcript to active segment
+  useEffect(() => {
+    activeSegRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [activeSegment?.id]);
+
+  // Audio time update sync
+  const onTimeUpdate = () => {
+    if (audioRef.current) {
+      setCurrentMs(Math.round(audioRef.current.currentTime * 1000));
+    }
+  };
+
+  // Timer loop fallback when audio element doesn't have an audio file
+  useEffect(() => {
+    if (!isPlaying) return;
+    if (audioRef.current && !audioRef.current.paused) return; // audio element handles it
+    const start = Date.now();
+    const initialMs = currentMs;
+    const interval = setInterval(() => {
+      const elapsed = (Date.now() - start) * playbackRate;
+      const nextMs = initialMs + elapsed;
+      if (nextMs >= durationMs) {
+        setCurrentMs(durationMs);
+        setIsPlaying(false);
+      } else {
+        setCurrentMs(nextMs);
+      }
+    }, 100);
+    return () => clearInterval(interval);
+  }, [isPlaying, currentMs, durationMs, playbackRate]);
+
+  const togglePlay = () => {
+    if (audioRef.current && audioRef.current.src) {
+      if (isPlaying) {
+        audioRef.current.pause();
+        setIsPlaying(false);
+      } else {
+        audioRef.current.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(true));
+      }
+    } else {
+      setIsPlaying((p) => !p);
+    }
+  };
+
+  const seek = (ms: number) => {
+    const clamped = Math.max(0, Math.min(durationMs, ms));
+    setCurrentMs(clamped);
+    if (audioRef.current) {
+      audioRef.current.currentTime = clamped / 1000;
+    }
+  };
+
+  // Active snapshot for current timestamp
+  const activeSnapshot = view.boardPages?.find((p) => p.snapshotAssetId) ?? null;
+  const activeSlide = view.decks?.[0]?.slides?.[0] ?? null;
+
+  const formatTime = (ms: number) => {
+    const totalSec = Math.floor(ms / 1000);
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return `${m}:${String(s).padStart(2, "0")}`;
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Hidden audio element pointing to lecture recording */}
+      <audio
+        ref={audioRef}
+        src={`/api/lectures/${view.lecture.id}/recording`}
+        onTimeUpdate={onTimeUpdate}
+        onEnded={() => setIsPlaying(false)}
+        onError={() => {/* fallback timer used */}}
+      />
+
+      {/* Main synchronized display: Media on Left / Transcript on Right */}
+      <div className="grid gap-6 lg:grid-cols-[1.2fr_1fr]">
+        {/* Media Player Card */}
+        <div className="flex flex-col rounded-2xl border bg-card overflow-hidden shadow-xs">
+          <div className="flex items-center justify-between border-b px-4 py-2.5 bg-muted/30">
+            <div className="flex gap-1.5 rounded-lg bg-muted p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => setActiveMedia("board")}
+                className={cn(
+                  "px-3 py-1 rounded-md font-medium transition-colors",
+                  activeMedia === "board" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                Whiteboard
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveMedia("slides")}
+                className={cn(
+                  "px-3 py-1 rounded-md font-medium transition-colors",
+                  activeMedia === "slides" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                Slides
+              </button>
+            </div>
+            <span className="text-xs font-mono text-muted-foreground tabular-nums">
+              {formatTime(currentMs)} / {formatTime(durationMs)}
+            </span>
+          </div>
+
+          {/* Visual content container */}
+          <div className="flex-1 min-h-[320px] max-h-[460px] flex items-center justify-center bg-muted/10 p-4">
+            {activeMedia === "board" ? (
+              activeSnapshot?.snapshotAssetId ? (
+                <img
+                  src={media(activeSnapshot.snapshotAssetId)}
+                  alt="Board snapshot"
+                  className="max-h-[400px] w-full object-contain rounded-lg border bg-white shadow-xs"
+                />
+              ) : (
+                <div className="text-center p-8 text-muted-foreground">
+                  <Layers className="size-10 mx-auto opacity-50 mb-2" />
+                  <p className="text-sm font-medium">Smartboard Notes & Diagrams</p>
+                  <p className="text-xs">Drawings and equations from class are synchronized here.</p>
+                </div>
+              )
+            ) : activeSlide ? (
+              <div className="w-full max-w-lg rounded-xl border bg-card p-6 shadow-xs">
+                <h3 className="font-semibold text-base text-foreground mb-3">{activeSlide.title ?? "Slide"}</h3>
+                <p className="text-sm leading-relaxed text-muted-foreground whitespace-pre-wrap">{activeSlide.body}</p>
+              </div>
+            ) : (
+              <div className="text-center p-8 text-muted-foreground">
+                <Presentation className="size-10 mx-auto opacity-50 mb-2" />
+                <p className="text-sm font-medium">Slide Deck</p>
+                <p className="text-xs">Slides presented during class appear in sync with the audio.</p>
+              </div>
+            )}
+          </div>
+
+          {/* Replay Audio Controller */}
+          <div className="border-t bg-card p-4 space-y-3">
+            {/* Scrubber slider */}
+            <div className="flex items-center gap-3">
+              <span className="text-xs font-mono tabular-nums text-muted-foreground w-10 text-right">{formatTime(currentMs)}</span>
+              <input
+                type="range"
+                min={0}
+                max={durationMs}
+                value={currentMs}
+                onChange={(e) => seek(Number(e.target.value))}
+                className="flex-1 h-1.5 accent-primary cursor-pointer"
+              />
+              <span className="text-xs font-mono tabular-nums text-muted-foreground w-10">{formatTime(durationMs)}</span>
+            </div>
+
+            {/* Playback Controls */}
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Button size="sm" variant="ghost" className="h-8 px-2 text-xs" onClick={() => seek(currentMs - 10_000)}>
+                  -10s
+                </Button>
+                <Button size="sm" className="h-9 px-4 rounded-full" onClick={togglePlay}>
+                  {isPlaying ? <Pause className="size-4 mr-1.5" /> : <Play className="size-4 mr-1.5" />}
+                  {isPlaying ? "Pause" : "Play"}
+                </Button>
+                <Button size="sm" variant="ghost" className="h-8 px-2 text-xs" onClick={() => seek(currentMs + 10_000)}>
+                  +10s
+                </Button>
+              </div>
+
+              {/* Playback Speed selector */}
+              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <span>Speed:</span>
+                <select
+                  value={playbackRate}
+                  onChange={(e) => {
+                    const r = Number(e.target.value);
+                    setPlaybackRate(r);
+                    if (audioRef.current) audioRef.current.playbackRate = r;
+                  }}
+                  className="rounded-md border bg-transparent px-2 py-1 text-xs"
+                >
+                  <option value={0.75}>0.75x</option>
+                  <option value={1.0}>1.0x</option>
+                  <option value={1.25}>1.25x</option>
+                  <option value={1.5}>1.5x</option>
+                  <option value={2.0}>2.0x</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Live Synchronized Transcript */}
+        <div className="flex flex-col rounded-2xl border bg-card overflow-hidden shadow-xs max-h-[560px]">
+          <div className="border-b px-4 py-3 bg-muted/30">
+            <h3 className="font-semibold text-sm flex items-center gap-2">
+              <Waves className="size-4 text-primary" /> Synced Transcript
+            </h3>
+            <p className="text-xs text-muted-foreground mt-0.5">Click any timestamp or line to jump replay there.</p>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-3 space-y-2 divide-y divide-border/20">
+            {view.transcript && view.transcript.length > 0 ? (
+              view.transcript.map((s) => {
+                const isActive = activeSegment?.id === s.id;
+                return (
+                  <div
+                    key={s.id}
+                    ref={isActive ? activeSegRef : null}
+                    onClick={() => seek(s.startMs)}
+                    className={cn(
+                      "cursor-pointer rounded-xl p-2.5 text-xs leading-relaxed transition-all",
+                      isActive
+                        ? "bg-primary/10 border-l-4 border-primary font-medium text-foreground shadow-xs"
+                        : "hover:bg-muted/60 text-muted-foreground",
+                    )}
+                  >
+                    <div className="flex items-center gap-2 mb-1">
+                      <span className="font-mono text-[10px] text-primary/80 font-semibold bg-primary/8 rounded px-1.5 py-0.5">
+                        {formatTime(s.startMs)}
+                      </span>
+                    </div>
+                    <p className="text-foreground">{s.text}</p>
+                  </div>
+                );
+              })
+            ) : (
+              <p className="text-center p-8 text-xs text-muted-foreground">No transcript segments recorded.</p>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+

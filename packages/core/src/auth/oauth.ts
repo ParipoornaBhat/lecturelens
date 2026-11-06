@@ -87,7 +87,7 @@ export async function handleGoogleCallback(
   let tokens;
   try {
     tokens = await client.validateAuthorizationCode(code, codeVerifier);
-  } catch (err) {
+  } catch (_err) {
     return {
       ok: false,
       error: "invalid_code",
@@ -107,7 +107,7 @@ export async function handleGoogleCallback(
       throw new Error(`Google userinfo failed with status ${res.status}`);
     }
     googleUser = (await res.json()) as GoogleUserInfo;
-  } catch (err) {
+  } catch (_err) {
     return {
       ok: false,
       error: "error",

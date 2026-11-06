@@ -14,31 +14,31 @@ describe("safeNext open redirect protection", () => {
 
   it("rejects malicious open redirect vectors", () => {
     // Protocol-relative
-    expect(safeNext("//evil.com", appUrl)).toBeNull();
-    expect(safeNext("//evil.com/path", appUrl)).toBeNull();
+    expect(safeNext("//evil.com", appUrl)).toBe("/");
+    expect(safeNext("//evil.com/path", appUrl)).toBe("/");
 
     // Backslash tricks
-    expect(safeNext("/\\evil.com", appUrl)).toBeNull();
-    expect(safeNext("/\\evil.com/login", appUrl)).toBeNull();
-    expect(safeNext("/%5Cevil.com", appUrl)).toBeNull();
-    expect(safeNext("/%5cevil.com", appUrl)).toBeNull();
-    expect(safeNext("\\evil.com", appUrl)).toBeNull();
+    expect(safeNext("/\\evil.com", appUrl)).toBe("/");
+    expect(safeNext("/\\evil.com/login", appUrl)).toBe("/");
+    expect(safeNext("/%5Cevil.com", appUrl)).toBe("/");
+    expect(safeNext("/%5cevil.com", appUrl)).toBe("/");
+    expect(safeNext("\\evil.com", appUrl)).toBe("/");
 
     // Absolute URLs to other origins
-    expect(safeNext("https://evil.com", appUrl)).toBeNull();
-    expect(safeNext("http://attacker.org/phish", appUrl)).toBeNull();
-    expect(safeNext("javascript:alert(1)", appUrl)).toBeNull();
-    expect(safeNext("data:text/html,attack", appUrl)).toBeNull();
+    expect(safeNext("https://evil.com", appUrl)).toBe("/");
+    expect(safeNext("http://attacker.org/phish", appUrl)).toBe("/");
+    expect(safeNext("javascript:alert(1)", appUrl)).toBe("/");
+    expect(safeNext("data:text/html,attack", appUrl)).toBe("/");
 
     // Control characters
-    expect(safeNext("/admin\n/evil", appUrl)).toBeNull();
-    expect(safeNext("/admin\r\nevil", appUrl)).toBeNull();
-    expect(safeNext("/admin\0evil", appUrl)).toBeNull();
+    expect(safeNext("/admin\n/evil", appUrl)).toBe("/");
+    expect(safeNext("/admin\r\nevil", appUrl)).toBe("/");
+    expect(safeNext("/admin\0evil", appUrl)).toBe("/");
 
     // Empty or non-string
-    expect(safeNext("", appUrl)).toBeNull();
-    expect(safeNext(null, appUrl)).toBeNull();
-    expect(safeNext(undefined, appUrl)).toBeNull();
+    expect(safeNext("", appUrl)).toBe("/");
+    expect(safeNext(null, appUrl)).toBe("/");
+    expect(safeNext(undefined, appUrl)).toBe("/");
   });
 });
 

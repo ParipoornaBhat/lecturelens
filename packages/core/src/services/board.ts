@@ -1,4 +1,4 @@
-﻿import "server-only";
+import "server-only";
 import { and, asc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import { db } from "@lecturelens/db";
 import {
@@ -341,6 +341,7 @@ export async function saveBackgroundImage(user: AuthUser, lecture: Lecture, body
 export async function latestSnapshots(lectureId: string) {
   return db
     .selectDistinctOn([whiteboardSnapshots.pageId], {
+      id: whiteboardSnapshots.id,
       pageId: whiteboardSnapshots.pageId,
       fileAssetId: whiteboardSnapshots.fileAssetId,
       atMs: whiteboardSnapshots.atMs,

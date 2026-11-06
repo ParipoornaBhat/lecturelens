@@ -1,6 +1,6 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { db } from "@lecturelens/db";
 import {
   academicYears,
@@ -21,7 +21,7 @@ import {
   users,
 } from "@lecturelens/db/schema";
 import { hashPassword } from "../auth/password";
-import { AppError, notFound } from "../errors";
+import { notFound } from "../errors";
 import { assertWithinLimits } from "./limits";
 
 export type ClassSummary = {

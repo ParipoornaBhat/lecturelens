@@ -11,10 +11,8 @@ import {
   PenTool,
   Presentation,
   Radio,
-  Sparkles,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ActionForm, SubmitButton } from "@/components/forms/action-form";
@@ -39,7 +37,6 @@ export function NewLectureForm({
   defaultOffering: string;
   initialMode?: Mode;
 }) {
-  const router = useRouter();
   const [mode, setMode] = useState<Mode>(initialMode);
   const [offeringId, setOfferingId] = useState(defaultOffering);
   const [title, setTitle] = useState("");
@@ -47,7 +44,7 @@ export function NewLectureForm({
   const [language, setLanguage] = useState("en");
   const [unitId, setUnitId] = useState("");
   const [objectives, setObjectives] = useState("");
-  const [scheduledAt, setScheduledAt] = useState("");
+  const scheduledAt = "";
 
   // When uploading recording or materials, state tracks created lecture session ID
   const [createdLectureId, setCreatedLectureId] = useState<string | null>(null);

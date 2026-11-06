@@ -75,9 +75,12 @@ export class AnthropicModel implements StructuredModel {
  */
 export function extractJson(content: string): unknown {
   const text = content
-    .replace(/<think>[\s\S]*?(?:<\/think>|(?=\{|\[|```))/gi, "")
-    .replace(/<thought>[\s\S]*?(?:<\/thought>|(?=\{|\[|```))/gi, "")
-    .replace(/<reasoning>[\s\S]*?(?:<\/reasoning>|(?=\{|\[|```))/gi, "")
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/<thought>[\s\S]*?<\/thought>/gi, "")
+    .replace(/<reasoning>[\s\S]*?<\/reasoning>/gi, "")
+    .replace(/<think>[\s\S]*?(?=\{|\[|```)/gi, "")
+    .replace(/<thought>[\s\S]*?(?=\{|\[|```)/gi, "")
+    .replace(/<reasoning>[\s\S]*?(?=\{|\[|```)/gi, "")
     .replace(/^(?:thinking(?:\s+process)?|thought|reasoning):[\s\S]*?(?=\{|\[|```)/im, "")
     .trim();
   try {
@@ -134,11 +137,23 @@ export class OpenAICompatibleModel implements StructuredModel {
         signal: AbortSignal.timeout(opts.timeoutMs ?? 240_000),
       });
     } catch (err) {
-      throw new GenerationError(`Can't reach ${model}: ${(err as Error).message}`, true);
+      const isTimeout = (err as Error).name === "TimeoutError" || (err as Error).name === "AbortError";
+      if (isTimeout) {
+        throw new GenerationError(`Provider ${this.provider} (${model}) timed out after ${(opts.timeoutMs ?? 240_000) / 1000}s`, true);
+      }
+      throw new GenerationError(`Can't reach ${model} (${this.provider}): ${(err as Error).message}`, true);
     }
     if (!res.ok) {
       const body = (await res.text()).slice(0, 300);
-      throw new GenerationError(`${model} returned ${res.status}: ${body}`, res.status >= 500 || res.status === 429 || res.status === 408 || res.status === 404 || res.status === 400);
+      const retryAfter = res.headers.get("retry-after");
+      if (res.status === 429) {
+        const waitHint = retryAfter ? ` (Retry-After: ${retryAfter}s)` : "";
+        throw new GenerationError(`Provider ${this.provider} (${model}) rate limited (HTTP 429)${waitHint}: ${body}`, true);
+      }
+      if (res.status === 401 || res.status === 403) {
+        throw new GenerationError(`Provider ${this.provider} (${model}) authentication failed (HTTP ${res.status}). Check API key.`, false);
+      }
+      throw new GenerationError(`Provider ${this.provider} (${model}) error ${res.status}: ${body}`, res.status >= 500 || res.status === 408 || res.status === 404 || res.status === 400);
     }
     const json = (await res.json()) as {
       model?: string;
@@ -305,14 +320,40 @@ export class LlmGenerators implements LectureNotesGenerator, QuizGenerator, Lect
   private meta(version: string, r: { inputTokens?: number; outputTokens?: number; model?: string; provider?: string }): GenerationMeta {
     return { provider: r.provider ?? this.llm.provider, model: r.model ?? this.llm.model, promptVersion: version, isMock: false, inputTokens: r.inputTokens, outputTokens: r.outputTokens };
   }
+  private mapReduceSources(src: LectureSources): LectureSources {
+    const CHUNK_SIZE = 20;
+    const condensedSegments: typeof src.segments = [];
+    for (let i = 0; i < src.segments.length; i += CHUNK_SIZE) {
+      const chunk = src.segments.slice(i, i + CHUNK_SIZE);
+      const startMs = chunk[0].startMs;
+      const endMs = chunk[chunk.length - 1].endMs;
+      const tags = Array.from(new Set(chunk.flatMap((s) => s.tags)));
+      const text = chunk
+        .map((s) => s.text.trim())
+        .filter(Boolean)
+        .join(' ');
+      condensedSegments.push({
+        id: chunk[0].id,
+        startMs,
+        endMs,
+        text,
+        tags,
+        source: 'map-reduce',
+      });
+    }
+    return { ...src, segments: condensedSegments };
+  }
+
   async generateNotes(src: LectureSources) {
+    const isLong = src.durationMs >= 45 * 60_000 || src.segments.length > 40;
+    const effectiveSrc = isLong ? this.mapReduceSources(src) : src;
     if (!this.llm.prefersSmallRequests) {
-      const r = await this.llm.generate({ system: SYSTEM_GROUNDED, prompt: notesPrompt(src), schema: notesOutputSchema });
-      return { output: r.data, meta: this.meta(PROMPT_VERSIONS.notes, r) };
+      const r = await this.llm.generate({ system: SYSTEM_GROUNDED, prompt: notesPrompt(effectiveSrc), schema: notesOutputSchema });
+      return { output: r.data, meta: this.meta(isLong ? `${PROMPT_VERSIONS.notes}-mapreduce` : PROMPT_VERSIONS.notes, r) };
     }
     // Small/local models: two shorter requests are faster (fit in GPU memory) and more reliable.
-    const a = await this.llm.generate({ system: SYSTEM_GROUNDED, prompt: notesSummaryPrompt(src), schema: notesSummaryPartsSchema, maxTokens: 1800 });
-    const b = await this.llm.generate({ system: SYSTEM_GROUNDED, prompt: notesTopicsPrompt(src), schema: notesTopicPartsSchema, maxTokens: 4800 });
+    const a = await this.llm.generate({ system: SYSTEM_GROUNDED, prompt: notesSummaryPrompt(effectiveSrc), schema: notesSummaryPartsSchema, maxTokens: 1800 });
+    const b = await this.llm.generate({ system: SYSTEM_GROUNDED, prompt: notesTopicsPrompt(effectiveSrc), schema: notesTopicPartsSchema, maxTokens: 4800 });
     const quick = a.data.sections.filter((s) => s.part === "quick_revision");
     const questions = a.data.sections.filter((s) => s.part === "revision_questions");
     const structured = b.data.sections.filter((s) => s.part === "structured");

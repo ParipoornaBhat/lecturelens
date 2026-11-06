@@ -59,8 +59,8 @@ export function notesPrompt(src: LectureSources) {
 
 TASK: Write the lecture notes in four parts, in this order:
 1. part="quick_revision": one section, 5–10 bullet points a student can read in two minutes.
-2. part="structured": one section per topic the teacher covered, in teaching order, with headings, bullet points, definitions, steps, formulas (plain text or LaTeX between $…$) and the teacher's examples.
-3. part="detailed": a fuller explanation of each topic in paragraphs, as the teacher explained it.
+2. part="structured": one section per topic the teacher covered, in teaching order, with headings, bullet points, definitions, bolded **key terms**, steps, KaTeX formulas ($formula$ inline or $$formula$$ on its own line) and the teacher's examples. Include "From the board:" points for any content written on the whiteboard/blackboard, linked to its board page source.
+3. part="detailed": a fuller explanation of each topic in paragraphs, as the teacher explained it, with highlighted key terms and KaTeX formulas.
 4. part="revision_questions": one section listing 5–8 questions a student should be able to answer after this lecture (no answers).
 Also write a 2–4 sentence "recap" for the email sent to students (lecture duration was ${formatClock(src.durationMs)}).
 Tags in the transcript mark passages the teacher flagged: definition, example, exam (exam-relevant), important – give these prominence.`;
@@ -94,7 +94,7 @@ export function quizPrompt(src: LectureSources, count: number, avoid: string[] =
 
 TASK: Write a ${count}-question practice quiz answerable ONLY from this lecture:
 - Mix the kinds: "recall" (remembering a fact or definition), "apply" (using the idea on a small new case taken from the teacher's examples), "explain" (explaining why).
-- Prefer "mcq_single" (4 options, exactly one correct, plausible distractors drawn from the lecture) and "true_false"; use "short_answer" for at most one "explain" question, with acceptedAnswers listing the key points expected.
+- Prefer "mcq_single" (4 options, exactly one correct, plausible distractors drawn from the lecture), "mcq_multi" (multiple options correct for questions with multiple valid properties), and "true_false"; use "short_answer" for at most one "explain" question, with acceptedAnswers listing the key points expected.
 - No trick wording, no ambiguity, no repeated questions, nothing that wasn't taught.
 - Every question needs an explanation that cites the lecture, a difficulty and a short topic label.${avoid.length ? `\n- Do not repeat these existing questions:\n${avoid.map((q) => `  * ${q}`).join("\n")}` : ""}`;
 }
@@ -116,3 +116,4 @@ TASK: Build revision aids from this lecture only:
 - "flashcards": ${compact ? "6–8" : "8–15"} cards. Front = a short question or term; back = the answer in one or two sentences. Cover definitions, key steps, exam-relevant points and the teacher's examples.
 ${compact ? "Attach one source reference to each item." : "Attach source references to each item."}`;
 }
+

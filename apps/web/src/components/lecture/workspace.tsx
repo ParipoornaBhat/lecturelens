@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock,
+  Columns2,
   CloudOff,
   Loader2,
   Maximize2,
@@ -31,7 +32,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { LectureStatusBadge } from "@/components/status-badge";
+
 import {
   AlertDialog,
   AlertDialogAction,
@@ -86,7 +87,7 @@ export function LectureWorkspace({ lecture, initialState, board, canCapture, can
   const { state } = cap;
   const boardRef = useRef<BoardHandle>(null);
   const rootRef = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState<"board" | "slides">("board");
+  const [view, setView] = useState<"board" | "split" | "slides">("board");
   const [showTranscript, setShowTranscript] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
   const [consentOpen, setConsentOpen] = useState(false);
@@ -391,7 +392,7 @@ export function LectureWorkspace({ lecture, initialState, board, canCapture, can
                   <Button variant="ghost" size="icon-sm" onClick={() => setShowTranscript(true)} aria-label="Show transcript"><PanelLeftOpen /></Button>
                 )}
                 <div role="tablist" className="flex rounded-lg bg-muted p-0.5">
-                  {([["board", "Smart board", SquarePen], ["slides", "Slides", Presentation]] as const).map(([k, label, Icon]) => (
+                  {([["board", "Smart board", SquarePen], ["split", "Side by side", Columns2], ["slides", "Slides", Presentation]] as const).map(([k, label, Icon]) => (
                     <button key={k} role="tab" aria-selected={view === k} onClick={() => setView(k)} className={cn("flex items-center gap-1.5 rounded-md px-3 py-1 text-sm transition-colors", view === k ? "bg-card font-medium shadow-sm" : "text-muted-foreground hover:text-foreground")}>
                       <Icon className="size-4" /> {label}
                     </button>

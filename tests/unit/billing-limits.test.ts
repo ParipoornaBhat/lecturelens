@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createHmac, randomUUID } from "node:crypto";
 import { db } from "@lecturelens/db";
-import { institutions, invoices, plans, subscriptions, usageCounters, users } from "@lecturelens/db/schema";
+import { institutions, invoices, subscriptions, usageCounters, users } from "@lecturelens/db/schema";
 import { eq } from "drizzle-orm";
 import {
   calculateGst,

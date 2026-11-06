@@ -18,12 +18,16 @@ import {
   Sparkles,
   Trash2,
   Undo2,
+  Waves,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ProcessingTracker } from "@/components/lecture/processing-tracker";
+import { TranscriptPanel } from "@/components/lecture/transcript-panel";
 import { Markdown } from "@/components/markdown";
 import { LectureStatusBadge } from "@/components/status-badge";
 import {
@@ -82,12 +86,13 @@ export function ReviewStudio({
   permissions: { editNotes: boolean; editQuiz: boolean; publish: boolean };
 }) {
   const router = useRouter();
-  const [tab, setTab] = useState<"notes" | "quiz" | "aids" | "board" | "send">("notes");
+  const [tab, setTab] = useState<"transcript" | "board" | "notes" | "quiz" | "aids" | "send">("notes");
   const published = lecture.status === "published";
   const running = job && (job.status === "queued" || job.status === "running");
   const flaggedSections = content.sections.filter((s) => s.needsReview).length;
   const flaggedQuestions = content.questions.filter((q) => q.flags.length).length;
   const boardPending = content.extractions.filter((e) => e.needsReview).length;
+  const totalNeedsReview = flaggedSections + flaggedQuestions + boardPending;
   const extractive = content.quiz?.provider === "extractive";
 
   const regenerate = async (kind: "notes_only" | "quiz_only") => {
@@ -116,7 +121,18 @@ export function ReviewStudio({
             <ArrowLeft className="size-3.5" /> Lecture overview
           </Link>
           <p className="font-mono text-sm text-primary">{lecture.courseCode} · Section {lecture.section}</p>
-          <h1 className="mt-1 flex flex-wrap items-center gap-3 text-2xl font-semibold tracking-tight">{lecture.title} <LectureStatusBadge status={lecture.status} /></h1>
+          <div className="mt-1 flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl font-semibold tracking-tight">{lecture.title}</h1>
+            <LectureStatusBadge status={lecture.status} />
+            <span className={cn(
+              "rounded-full px-2.5 py-0.5 text-xs font-semibold",
+              totalNeedsReview > 0
+                ? "bg-warning/20 text-warning-foreground border border-warning/40"
+                : "bg-success/20 text-success border border-success/40"
+            )}>
+              {totalNeedsReview > 0 ? `${totalNeedsReview} item${totalNeedsReview === 1 ? "" : "s"} need review` : "All items approved"}
+            </span>
+          </div>
           <p className="mt-1.5 text-sm text-muted-foreground">Nothing reaches students until you send it. Edit anything first.</p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -347,7 +363,24 @@ function QuizTab({ lectureId, quiz, questions, canEdit, canRegenerate, onRegener
   );
 }
 
-function QuestionEditor({ lectureId, q, n, canEdit }: { lectureId: string; q: Question; n: number; canEdit: boolean }) {
+function QuestionEditor({
+  lectureId,
+  q,
+  n,
+  canEdit,
+  total,
+  onMove,
+  onRegenerated,
+}: {
+  lectureId: string;
+  q: Question;
+  n: number;
+  canEdit: boolean;
+  total?: number;
+  onMove?: (dir: -1 | 1) => void;
+  onRegenerated?: () => void;
+}) {
+  const [regenerating, setRegenerating] = useState(false);
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState({ prompt: q.prompt, explanation: q.explanation ?? "", difficulty: q.difficulty, topic: q.topic ?? "", accepted: q.accepted.join(", "), options: q.options.map((o) => ({ text: o.text, isCorrect: o.isCorrect })) });

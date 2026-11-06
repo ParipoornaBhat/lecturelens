@@ -382,3 +382,4 @@ export class ExtractiveGenerators implements LectureNotesGenerator, QuizGenerato
     };
   }
 }
+

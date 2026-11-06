@@ -130,7 +130,7 @@ export async function createSubscriptionCheckout(
           planKey,
         },
       });
-      razorpaySubscriptionId = (sub as any).id;
+      razorpaySubscriptionId = (sub as { id: string }).id;
     } catch {
       // Fallback in test mode or if plan_id is not yet registered in live account
       razorpaySubscriptionId = `sub_test_${randomUUID().slice(0, 12)}`;
@@ -459,7 +459,7 @@ export type RazorpayWebhookEvent = {
         plan_id?: string;
         status: string;
         current_end?: number;
-        notes?: Record<string, any>;
+        notes?: Record<string, unknown>;
       };
     };
     payment?: {
@@ -467,7 +467,7 @@ export type RazorpayWebhookEvent = {
         id: string;
         amount: number; // in paise
         status: string;
-        notes?: Record<string, any>;
+        notes?: Record<string, unknown>;
       };
     };
     invoice?: {
@@ -502,16 +502,16 @@ export async function handleRazorpayWebhook(
 
   // 2. Identify institution and plan
   const institutionId =
-    subEntity?.notes?.institutionId ||
-    payEntity?.notes?.institutionId ||
-    subEntity?.notes?.institution_id ||
-    payEntity?.notes?.institution_id;
+    (subEntity?.notes?.institutionId as string | undefined) ||
+    (payEntity?.notes?.institutionId as string | undefined) ||
+    (subEntity?.notes?.institution_id as string | undefined) ||
+    (payEntity?.notes?.institution_id as string | undefined);
 
   const planKey =
-    subEntity?.notes?.planKey ||
-    payEntity?.notes?.planKey ||
-    subEntity?.notes?.plan_key ||
-    payEntity?.notes?.plan_key;
+    (subEntity?.notes?.planKey as string | undefined) ||
+    (payEntity?.notes?.planKey as string | undefined) ||
+    (subEntity?.notes?.plan_key as string | undefined) ||
+    (payEntity?.notes?.plan_key as string | undefined);
 
   // 3. Idempotency Check on Payment ID
   const paymentId = payEntity?.id || event.payload.invoice?.entity?.payment_id;
@@ -601,7 +601,7 @@ export async function handleRazorpayWebhook(
     await db
       .update(institutions)
       .set({
-        plan: (plan?.key as any) ?? (effectivePlanKey as any),
+        plan: (plan?.key as "free" | "pro" | "campus") ?? (effectivePlanKey as "free" | "pro" | "campus"),
         status: "active",
         seatLimit: plan?.seatLimit ?? 150,
         aiMinutesLimit: plan?.aiMinutesLimit ?? 1800,
