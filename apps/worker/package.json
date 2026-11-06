@@ -1,0 +1,23 @@
+{
+  "name": "@lecturelens/worker",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@lecturelens/ai": "workspace:*",
+    "@lecturelens/core": "workspace:*",
+    "@lecturelens/db": "workspace:*",
+    "bullmq": "^6.6.0",
+    "dotenv": "^18.0.9",
+    "tsx": "^4.23.15"
+  },
+  "devDependencies": {
+    "@lecturelens/config": "workspace:*",
+    "@types/node": "^22.20.5",
+    "typescript": "^5"
+  }
+}

@@ -1,0 +1,21 @@
+﻿export * as adminService from "./admin";
+export * as analyticsService from "./analytics";
+export * as boardService from "./board";
+export * as coursesService from "./courses";
+export * as deliveryService from "./delivery";
+export * as filesService from "./files";
+export * as learningService from "./learning";
+export * as lecturesService from "./lectures";
+export * as mailService from "./mail";
+export * as materialsService from "./materials";
+export * as processingService from "./processing";
+export * as reviewService from "./review";
+export * as searchService from "./search";
+export * as sessionClockService from "./session-clock";
+export * as slidesService from "./slides";
+export * as sourcesService from "./sources";
+export * as timelineService from "./timeline";
+export * as transcriptService from "./transcript";
+
+export * from "./files";
+export * from "./mail";

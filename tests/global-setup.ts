@@ -7,5 +7,5 @@ export default function setup() {
   if (!process.env.DATABASE_URL?.includes("_test")) {
     throw new Error("Refusing to run tests: DATABASE_URL in .env.test must point at a *_test database.");
   }
-  execSync("npx tsx src/db/migrate.ts", { stdio: "inherit", env: { ...process.env, NODE_ENV: "test" } });
+  execSync("npx tsx packages/db/src/migrate.ts", { stdio: "inherit", env: { ...process.env, NODE_ENV: "test" } });
 }
