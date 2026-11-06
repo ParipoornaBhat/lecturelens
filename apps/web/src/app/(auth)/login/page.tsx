@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { LoginForm } from "./login-form";
 
-export const metadata: Metadata = { title: "Sign in" };
+export const metadata: Metadata = { title: "Sign in — LectureLens" };
 
-export default function LoginPage({ searchParams }: PageProps<"/login">) {
+export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   return (
     <div>
       <h1 className="text-2xl font-semibold tracking-tight">Welcome back</h1>
@@ -32,5 +32,6 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
 async function LoginFormWithParams({ searchParams }: { searchParams: PageProps<"/login">["searchParams"] }) {
   const sp = await searchParams;
   const next = typeof sp.next === "string" ? sp.next : undefined;
-  return <LoginForm next={next} />;
+  const errorMsg = typeof sp.message === "string" ? sp.message : typeof sp.error === "string" ? sp.error : null;
+  return <LoginForm next={next} urlError={errorMsg} />;
 }
