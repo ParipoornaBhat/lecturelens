@@ -28,7 +28,7 @@ async function Import() {
       <PageHeader
         eyebrow="Administration"
         title="Import faculty and class lists"
-        description="Load the lists your departments share (CSV or pasted from a spreadsheet). Existing accounts are reused; students don't need passwords — they get each lecture by college email."
+        description="Load the lists your branches share (CSV or pasted from a spreadsheet). Existing accounts are reused; students don't need passwords — they get each lecture by college email."
       />
       <ImportForms offerings={offerings.map((o) => ({ value: o.id, label: `${o.code} · ${o.title} — Section ${o.section} (${o.semester})` }))} />
     </>

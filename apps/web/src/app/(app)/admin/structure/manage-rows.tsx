@@ -21,12 +21,12 @@ type Opt = { value: string; label: string };
 export function DepartmentActions({ d }: { d: { id: string; name: string; code: string } }) {
   return (
     <span className="flex">
-      <EditButton title="Edit department" action={updateDepartmentAction}>
+      <EditButton title="Edit branch" action={updateDepartmentAction}>
         <input type="hidden" name="id" value={d.id} />
         <TextField name="name" label="Name" defaultValue={d.name} required />
         <TextField name="code" label="Code" defaultValue={d.code} required />
       </EditButton>
-      <DeleteButton title={`Delete ${d.name}?`} description="Only empty departments (no programmes or courses) can be deleted." onConfirm={() => deleteDepartmentAction(d.id)} />
+      <DeleteButton title={`Delete ${d.name}?`} description="Only empty branches (no programmes or courses) can be deleted." onConfirm={() => deleteDepartmentAction(d.id)} />
     </span>
   );
 }
@@ -36,7 +36,7 @@ export function ProgrammeActions({ p, departments }: { p: { id: string; name: st
     <span className="flex">
       <EditButton title="Edit programme" action={updateProgrammeAction}>
         <input type="hidden" name="id" value={p.id} />
-        <SelectField name="departmentId" label="Department" options={departments} defaultValue={p.departmentId} />
+        <SelectField name="departmentId" label="Branch" options={departments} defaultValue={p.departmentId} />
         <TextField name="name" label="Name" defaultValue={p.name} required />
         <div className="grid grid-cols-3 gap-3">
           <TextField name="code" label="Code" defaultValue={p.code} required />

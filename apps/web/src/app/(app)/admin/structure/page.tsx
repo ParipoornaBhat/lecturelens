@@ -24,12 +24,12 @@ async function Structure() {
       <PageHeader
         eyebrow="Administration"
         title="Institution structure"
-        description="Institution → Department → Programme → Academic year / Semester → Course → Lecture."
+        description="Institution → Branch → Programme → Academic year / Semester → Course → Lecture."
       />
       <div className="grid gap-6 xl:grid-cols-2">
-        <SectionCard title="Departments" description={`${s.departments.length} departments`} actions={<AddDepartment />} bodyClassName="p-0">
+        <SectionCard title="Branches" description={`${s.departments.length} branches`} actions={<AddDepartment />} bodyClassName="p-0">
           {s.departments.length === 0 ? (
-            <EmptyState className="m-5" icon={Building2} title="No departments yet" description="Add your first department to start organising programmes and courses." />
+            <EmptyState className="m-5" icon={Building2} title="No branches yet" description="Add your first branch to start organising programmes and courses." />
           ) : (
             <ul className="divide-y">
               {s.departments.map((d) => (

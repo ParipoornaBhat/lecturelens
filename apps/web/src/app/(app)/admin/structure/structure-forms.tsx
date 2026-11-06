@@ -16,7 +16,7 @@ const AddBtn = ({ label }: { label: string }) => (
 
 export function AddDepartment() {
   return (
-    <FormDialog trigger={<AddBtn label="Department" />} title="Add department" action={createDepartmentAction} submitLabel="Create department">
+    <FormDialog trigger={<AddBtn label="Branch" />} title="Add branch" action={createDepartmentAction} submitLabel="Create branch">
       <TextField name="name" label="Name" placeholder="Computer Science & Engineering" required />
       <TextField name="code" label="Code" placeholder="CSE" required hint="Short unique code" />
     </FormDialog>
@@ -26,7 +26,7 @@ export function AddDepartment() {
 export function AddProgramme({ departments }: { departments: { value: string; label: string }[] }) {
   return (
     <FormDialog trigger={<AddBtn label="Programme" />} title="Add programme" action={createProgrammeAction} submitLabel="Create programme">
-      <SelectField name="departmentId" label="Department" options={departments} placeholder="Choose…" required />
+      <SelectField name="departmentId" label="Branch" options={departments} placeholder="Choose…" required />
       <TextField name="name" label="Name" placeholder="B.Tech Computer Science" required />
       <div className="grid grid-cols-3 gap-3">
         <TextField name="code" label="Code" placeholder="BTCS" required />
