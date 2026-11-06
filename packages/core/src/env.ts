@@ -104,6 +104,12 @@ const schema = z
     MAX_SNAPSHOT_BYTES: z.coerce.number().int().positive().default(6 * 1024 * 1024),
     MAX_LECTURE_MINUTES: z.coerce.number().int().positive().default(180),
     MAX_BOARD_PAGES: z.coerce.number().int().positive().default(30),
+
+    /** Razorpay billing & subscription credentials */
+    BILLING_ENABLED: z.stringbool().default(false),
+    RAZORPAY_KEY_ID: z.string().optional(),
+    RAZORPAY_KEY_SECRET: z.string().optional(),
+    RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
   })
   .superRefine((env, ctx) => {
     if (env.STORAGE_DRIVER === "s3") {
@@ -145,8 +151,21 @@ const schema = z
         }
       }
     }
+    const isBillingEnabled = env.BILLING_ENABLED || Boolean(env.RAZORPAY_KEY_ID || env.RAZORPAY_KEY_SECRET || env.RAZORPAY_WEBHOOK_SECRET);
+    if (env.NODE_ENV === "production" && isBillingEnabled) {
+      for (const key of ["RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET"] as const) {
+        if (!env[key]) {
+          ctx.addIssue({
+            code: "custom",
+            path: [key],
+            message: `${key} is required when NODE_ENV=production and billing is enabled`,
+          });
+        }
+      }
+    }
   });
 
+export { schema as envSchema };
 export type Env = z.infer<typeof schema>;
 
 let cached: Env | undefined;

@@ -1,6 +1,6 @@
 import "server-only";
-import { createHmac, randomUUID } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { desc, eq } from "drizzle-orm";
 import { jsPDF } from "jspdf";
 import Razorpay from "razorpay";
 import { db } from "@lecturelens/db";
@@ -432,10 +432,19 @@ export function verifyRazorpayWebhookSignature(
   signature: string,
   secret?: string,
 ): boolean {
-  const webhookSecret = secret || process.env.RAZORPAY_WEBHOOK_SECRET || "rzp_webhook_secret_test";
+  const webhookSecret = secret || process.env.RAZORPAY_WEBHOOK_SECRET;
+  if (!webhookSecret) {
+    console.error("RAZORPAY_WEBHOOK_SECRET is unset or missing.");
+    throw new Error("RAZORPAY_WEBHOOK_SECRET is not configured");
+  }
   try {
     const expected = createHmac("sha256", webhookSecret).update(rawBody).digest("hex");
-    return expected === signature;
+    const expectedBuf = Buffer.from(expected, "utf8");
+    const signatureBuf = Buffer.from(signature, "utf8");
+    if (expectedBuf.length !== signatureBuf.length) {
+      return false;
+    }
+    return timingSafeEqual(expectedBuf, signatureBuf);
   } catch {
     return false;
   }
@@ -479,9 +488,10 @@ export async function handleRazorpayWebhook(
   event: RazorpayWebhookEvent,
   rawBody: string,
   signature: string,
+  secret?: string,
 ) {
   // 1. Verify signature
-  const isValid = verifyRazorpayWebhookSignature(rawBody, signature);
+  const isValid = verifyRazorpayWebhookSignature(rawBody, signature, secret);
   if (!isValid) {
     throw new AppError("BAD_REQUEST", "Invalid Razorpay webhook signature.");
   }
@@ -535,19 +545,34 @@ export async function handleRazorpayWebhook(
       return { handled: false, error: "No matching institution found for webhook event." };
     }
 
-    const effectivePlanKey = planKey || "pro";
+    let [existingSub] = await db
+      .select()
+      .from(subscriptions)
+      .where(eq(subscriptions.institutionId, targetInstId))
+      .limit(1);
+
+    if (!existingSub && subEntity?.id) {
+      const [bySubId] = await db
+        .select()
+        .from(subscriptions)
+        .where(eq(subscriptions.razorpaySubscriptionId, subEntity.id))
+        .limit(1);
+      if (bySubId) {
+        existingSub = bySubId;
+      }
+    }
+
+    const effectivePlanKey = planKey || existingSub?.planKey;
+    if (!effectivePlanKey) {
+      return { handled: false, error: "No plan found for webhook event or subscription." };
+    }
+
     const plan = await getPlan(effectivePlanKey);
 
     // Update Subscription record
     const periodEnd = subEntity?.current_end
       ? new Date(subEntity.current_end * 1000)
       : new Date(Date.now() + 30 * 24 * 3600 * 1000);
-
-    const [existingSub] = await db
-      .select()
-      .from(subscriptions)
-      .where(eq(subscriptions.institutionId, targetInstId))
-      .limit(1);
 
     if (existingSub) {
       await db
@@ -576,7 +601,7 @@ export async function handleRazorpayWebhook(
     await db
       .update(institutions)
       .set({
-        plan: (plan?.key as any) ?? "pro",
+        plan: (plan?.key as any) ?? (effectivePlanKey as any),
         status: "active",
         seatLimit: plan?.seatLimit ?? 150,
         aiMinutesLimit: plan?.aiMinutesLimit ?? 1800,
