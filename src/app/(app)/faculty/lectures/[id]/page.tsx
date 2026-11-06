@@ -17,6 +17,7 @@ import { getTimeline } from "@/server/services/timeline";
 import { latestJob } from "@/server/services/processing";
 import { ProcessingTracker } from "@/components/lecture/processing-tracker";
 import { GenerateButton } from "./generate-button";
+import { MaterialsUploader } from "@/components/lecture/materials-uploader";
 import { LectureManageMenu } from "@/components/lecture/lecture-manage";
 import { asc } from "drizzle-orm";
 import { can } from "@/server/authz";
@@ -161,13 +162,25 @@ async function Overview({ params }: { params: PageProps<"/faculty/lectures/[id]"
               ))}
             </ul>
           </SectionCard>
+          {canCapture && !["processing", "published", "archived", "live", "paused"].includes(lecture.status) && (
+            <SectionCard title="Add material" description="Slides, photos of the classroom board, or a recording from your phone">
+              <MaterialsUploader lectureId={lecture.id} hasGenerated={Boolean(job)} />
+            </SectionCard>
+          )}
           <SectionCard
             title={<span className="flex items-center gap-2"><Sparkles className="size-4 text-primary" /> Notes, recap & quiz</span>}
             description={job ? undefined : "Built only from this lecture's transcript, slides and board."}
           >
             {job ? (
-              <ProcessingTracker lectureId={lecture.id} initial={job} canRetry={canCapture} />
-            ) : capturing ? (
+              <>
+                <ProcessingTracker lectureId={lecture.id} initial={job} canRetry={canCapture} />
+                {canCapture && ["ready", "ended"].includes(lecture.status) && !["queued", "running"].includes(job.status) && (
+                  <div className="mt-3">
+                    <GenerateButton lectureId={lecture.id} label="Regenerate with latest material" variant="outline" />
+                  </div>
+                )}
+              </>
+            ) : capturing && lecture.status !== "draft" ? (
               <p className="text-sm text-muted-foreground">Generation starts automatically when the lecture ends.</p>
             ) : (
               <GenerateButton lectureId={lecture.id} />

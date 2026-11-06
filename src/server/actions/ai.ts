@@ -3,6 +3,8 @@
 import { z } from "zod";
 import { ExtractiveGenerators } from "@/lib/ai/generation/extractive";
 import { configuredModel } from "@/lib/ai/generation/llm";
+import { aiConfig } from "@/lib/ai/config";
+import { readBoardImage } from "@/lib/ai/ocr";
 import { env } from "@/lib/env";
 import { audit } from "../audit";
 import { assertPermission, requireApiUser } from "../authz";
@@ -18,6 +20,7 @@ export async function testProvidersAction(): Promise<{ ok: true; checks: Provide
     return { ok: false, error: "You don't have permission to test providers." };
   }
   const e = env();
+  const ai = aiConfig();
   const checks: ProviderCheck[] = [];
 
   // Language model (notes, quiz, Q&A, flashcards)
@@ -29,7 +32,7 @@ export async function testProvidersAction(): Promise<{ ok: true; checks: Provide
       { lectureId: "t", title: "Test", topic: null, courseCode: "T", courseTitle: "Test", unit: null, language: "en", durationMs: 60_000, objectives: [], segments: [{ id: "s", startMs: 0, endMs: 1000, text: "A heap is a complete binary tree.", tags: [], source: "test" }], slides: [], boardPages: [], bookmarks: [] },
       "What is a heap?",
     );
-    checks.push({ name: "Notes, quiz & Q&A", provider: "offline extractive generator", ok: r.output.answered, mock: true, detail: "Working offline. Set LLM_PROVIDER=anthropic (or openai-compatible) and LLM_API_KEY for AI-written notes.", latencyMs: Date.now() - llmStart });
+    checks.push({ name: "Notes, quiz & Q&A", provider: "offline extractive generator", ok: r.output.answered, mock: true, detail: "Working offline. Set LLM_PROVIDER=openrouter and LLM_API_KEY (free key from openrouter.ai) for AI-written notes.", latencyMs: Date.now() - llmStart });
   } else {
     try {
       const r = await model.generate({
@@ -47,18 +50,32 @@ export async function testProvidersAction(): Promise<{ ok: true; checks: Provide
   // Speech-to-text
   const sttStart = Date.now();
   if (e.SPEECH_TO_TEXT_PROVIDER === "mock") {
-    checks.push({ name: "Speech-to-text", provider: "mock", ok: true, mock: true, detail: "Audio is captured, but transcripts are placeholders. Set SPEECH_TO_TEXT_PROVIDER=openai-compatible with a key (Whisper, Groq…), or use the browser fallback in the workspace." });
+    checks.push({ name: "Speech-to-text", provider: "mock", ok: true, mock: true, detail: "Audio is captured, but transcripts are placeholders. Set SPEECH_TO_TEXT_PROVIDER=groq with a free key from console.groq.com (or local-whisper), or use the browser fallback in the workspace." });
+  } else if (e.SPEECH_TO_TEXT_PROVIDER === "local-whisper") {
+    checks.push({ name: "Speech-to-text", provider: `local-whisper · ${ai.stt.model}`, ok: true, mock: false, detail: "Runs inside the worker on this machine (no API key). The model downloads on first use." });
   } else {
     try {
-      const res = await fetch(`${e.SPEECH_TO_TEXT_BASE_URL.replace(/\/$/, "")}/models`, { headers: { Authorization: `Bearer ${e.SPEECH_TO_TEXT_API_KEY}` }, signal: AbortSignal.timeout(15_000) });
-      checks.push({ name: "Speech-to-text", provider: `${e.SPEECH_TO_TEXT_PROVIDER} · ${e.SPEECH_TO_TEXT_MODEL}`, ok: res.ok, mock: false, detail: res.ok ? "Credentials accepted." : `Endpoint returned ${res.status}. Check the key and base URL.`, latencyMs: Date.now() - sttStart });
+      const res = await fetch(`${ai.stt.baseUrl.replace(/\/$/, "")}/models`, { headers: { Authorization: `Bearer ${e.SPEECH_TO_TEXT_API_KEY}` }, signal: AbortSignal.timeout(15_000) });
+      checks.push({ name: "Speech-to-text", provider: `${e.SPEECH_TO_TEXT_PROVIDER} · ${ai.stt.model}`, ok: res.ok, mock: false, detail: res.ok ? "Credentials accepted." : `Endpoint returned ${res.status}. Check the key and base URL.`, latencyMs: Date.now() - sttStart });
     } catch (err) {
       checks.push({ name: "Speech-to-text", provider: e.SPEECH_TO_TEXT_PROVIDER, ok: false, mock: false, detail: (err as Error).message, latencyMs: Date.now() - sttStart });
     }
   }
 
   // Handwriting OCR
-  checks.push({ name: "Handwriting recognition", provider: e.OCR_PROVIDER, ok: true, mock: e.OCR_PROVIDER === "mock", detail: "Typed board text is read exactly; handwritten pages are flagged for a faculty description." });
+  if (e.OCR_PROVIDER === "mock") {
+    checks.push({ name: "Handwriting recognition", provider: "off", ok: true, mock: true, detail: "Typed board text is read exactly; handwritten pages and board photos are flagged for a faculty description. Set OCR_PROVIDER=openrouter to read them automatically with a free vision model." });
+  } else {
+    const ocrStart = Date.now();
+    try {
+      // A tiny white PNG: checks credentials and that the model accepts images.
+      const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=", "base64");
+      const r = await readBoardImage(png, "image/png");
+      checks.push({ name: "Handwriting recognition", provider: `${e.OCR_PROVIDER} · ${r.model}`, ok: true, mock: false, detail: "Vision model reachable — board pages and photos will be read automatically.", latencyMs: Date.now() - ocrStart });
+    } catch (err) {
+      checks.push({ name: "Handwriting recognition", provider: e.OCR_PROVIDER, ok: false, mock: false, detail: (err as Error).message.slice(0, 300), latencyMs: Date.now() - ocrStart });
+    }
+  }
 
   // Email
   if (e.MAIL_PROVIDER === "log") {

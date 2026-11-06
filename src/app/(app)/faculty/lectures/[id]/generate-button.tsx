@@ -7,11 +7,12 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/client/api";
 
-export function GenerateButton({ lectureId }: { lectureId: string }) {
+export function GenerateButton({ lectureId, label = "Generate notes & quiz", variant = "default" }: { lectureId: string; label?: string; variant?: "default" | "outline" }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   return (
     <Button
+      variant={variant}
       disabled={busy}
       onClick={async () => {
         setBusy(true);
@@ -26,7 +27,7 @@ export function GenerateButton({ lectureId }: { lectureId: string }) {
         }
       }}
     >
-      {busy ? <Loader2 className="animate-spin" /> : <Sparkles />} Generate notes & quiz
+      {busy ? <Loader2 className="animate-spin" /> : <Sparkles />} {label}
     </Button>
   );
 }

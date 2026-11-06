@@ -3,6 +3,7 @@ import { PageHeader, PageSkeleton, SectionCard } from "@/components/layout/page"
 import { env } from "@/lib/env";
 import { formatBytes } from "@/lib/format";
 import { requirePagePermission } from "@/server/authz";
+import { aiConfig } from "@/lib/ai/config";
 import { getSettings } from "@/server/services/admin";
 import { ProviderTest } from "./provider-test";
 import { SettingsForm } from "./settings-form";
@@ -19,6 +20,7 @@ async function Settings() {
   const user = await requirePagePermission("settings.manage");
   const s = await getSettings(user.institutionId);
   const e = env();
+  const ai = aiConfig();
   return (
     <>
       <PageHeader eyebrow="Administration" title="Institution settings" description="Retention, consent and AI usage policies. These controls help align deployment with your institution's policies — they do not by themselves guarantee legal compliance." />
@@ -39,9 +41,9 @@ async function Settings() {
         <SectionCard title="Deployment configuration" description="Read-only; set in the server environment.">
           <dl className="grid gap-2.5 text-sm">
             {[
-              ["Speech-to-text", e.SPEECH_TO_TEXT_PROVIDER === "mock" ? "Mock (development)" : `${e.SPEECH_TO_TEXT_PROVIDER} · ${e.SPEECH_TO_TEXT_MODEL}`],
-              ["Handwriting / OCR", e.OCR_PROVIDER],
-              ["Language model", e.LLM_PROVIDER === "mock" ? "Offline generator" : `${e.LLM_PROVIDER} · ${e.LLM_MODEL || (e.LLM_PROVIDER === "anthropic" ? "claude-opus-5-5" : "default")}`],
+              ["Speech-to-text", e.SPEECH_TO_TEXT_PROVIDER === "mock" ? "Mock (development)" : `${e.SPEECH_TO_TEXT_PROVIDER} · ${ai.stt.model}`],
+              ["Handwriting / OCR", e.OCR_PROVIDER === "mock" ? "Off (faculty describe handwriting)" : `${e.OCR_PROVIDER} · ${ai.ocr.models[0]}`],
+              ["Language model", e.LLM_PROVIDER === "mock" ? "Offline generator" : `${e.LLM_PROVIDER} · ${ai.llm.models[0]}${ai.llm.models.length > 1 ? ` (+${ai.llm.models.length - 1} fallback)` : ""}`],
               ["Email", e.MAIL_PROVIDER === "log" ? "Stored only (development)" : e.MAIL_PROVIDER],
               ["Embeddings", e.EMBEDDING_PROVIDER],
               ["Storage", e.STORAGE_DRIVER === "s3" ? `S3-compatible · ${e.OBJECT_STORAGE_BUCKET}` : "Local disk (development)"],

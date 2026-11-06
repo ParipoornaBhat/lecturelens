@@ -538,9 +538,9 @@ function BoardTab({ lectureId, extractions, canEdit }: { lectureId: string; extr
   return (
     <div className="grid gap-4">
       <p className="text-sm text-muted-foreground">
-        Typed text on the board is read exactly. Handwriting is never guessed: describe it here (e.g. “Diagram: BST with root 50…”) and it&apos;s used in regenerated notes. Students always see the board pages themselves.
+        Typed board text is read exactly. Handwriting and board photos are read by the vision model and wait here for your approval; correct anything it misread. Where nothing could be read, describe the page yourself. Approved text is used when you regenerate notes, and students always see the board pages themselves.
       </p>
-      {pending.length === 0 && <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">Nothing needs a description.</p>}
+      {pending.length === 0 && <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">Nothing needs your review.</p>}
       {pending.map((e) => <ExtractionEditor key={e.id} lectureId={lectureId} e={e} canEdit={canEdit} />)}
       {done.length > 0 && (
         <div className="rounded-xl border bg-card p-4">
@@ -556,15 +556,26 @@ function BoardTab({ lectureId, extractions, canEdit }: { lectureId: string; extr
 
 function ExtractionEditor({ lectureId, e, canEdit }: { lectureId: string; e: ReviewContent["extractions"][number]; canEdit: boolean }) {
   const router = useRouter();
-  const [text, setText] = useState("");
+  const isOcr = e.provider.startsWith("ocr:");
+  const [text, setText] = useState(isOcr ? e.content : "");
   const [busy, setBusy] = useState(false);
   return (
     <div className="rounded-xl border border-warning/50 bg-card p-4">
-      <p className="mb-2 text-sm font-medium">Board page {e.page}</p>
-      <p className="mb-2 text-xs text-muted-foreground">{e.content}</p>
-      <div className="grid gap-2 sm:grid-cols-[1fr_200px]">
-        <a href={`/faculty/lectures/${lectureId}/live`} className="text-xs text-primary hover:underline sm:order-2">Open the board to look at it →</a>
-        <Textarea value={text} onChange={(x) => setText(x.target.value)} rows={2} placeholder="Describe what's written or drawn" disabled={!canEdit} />
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <p className="text-sm font-medium">{e.pageTitle ?? `Board page ${e.page}`}</p>
+        <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[11px] font-medium text-warning-foreground">{isOcr ? `Read by ${e.provider.slice(4).split("/").pop()?.replace(":free", "")} · check it` : "Needs a description"}</span>
+      </div>
+      {!isOcr && <p className="mb-2 text-xs text-muted-foreground">{e.content}</p>}
+      <div className="grid gap-3 lg:grid-cols-2">
+        {e.imageAssetId ? (
+          <a href={`/api/media/${e.imageAssetId}`} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border bg-white">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`/api/media/${e.imageAssetId}`} alt={`Board page ${e.page}`} className="max-h-80 w-full object-contain" />
+          </a>
+        ) : (
+          <a href={`/faculty/lectures/${lectureId}/live`} className="text-xs text-primary hover:underline">Open the board to look at it →</a>
+        )}
+        <Textarea value={text} onChange={(x) => setText(x.target.value)} rows={isOcr ? 10 : 4} className="font-mono text-xs leading-relaxed" placeholder="Type what's written or drawn" disabled={!canEdit} />
       </div>
       {canEdit && (
         <Button
@@ -575,7 +586,7 @@ function ExtractionEditor({ lectureId, e, canEdit }: { lectureId: string; e: Rev
             setBusy(true);
             try {
               await api(`/api/lectures/${lectureId}/extractions/${e.id}`, { method: "PATCH", json: { content: text } });
-              toast.success("Saved. Regenerate notes to include it.");
+              toast.success(isOcr ? "Approved. Regenerate notes to include it." : "Saved. Regenerate notes to include it.");
               router.refresh();
             } catch (err) {
               toast.error((err as Error).message);
@@ -584,7 +595,7 @@ function ExtractionEditor({ lectureId, e, canEdit }: { lectureId: string; e: Rev
             }
           }}
         >
-          Save description
+          {isOcr ? "Approve text" : "Save description"}
         </Button>
       )}
     </div>

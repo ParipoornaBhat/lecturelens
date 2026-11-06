@@ -17,6 +17,7 @@ import {
 } from "@/db/schema";
 import type { AuthUser } from "@/lib/auth/session";
 import { AppError } from "../errors";
+import { latestSnapshots } from "./board";
 import { questionFlags } from "./processing";
 
 export async function getReviewContent(lectureId: string) {
@@ -28,6 +29,7 @@ export async function getReviewContent(lectureId: string) {
   const [{ attempts }] = quiz ? await db.select({ attempts: sql<number>`count(*)::int` }).from(quizAttempts).where(eq(quizAttempts.quizId, quiz.id)) : [{ attempts: 0 }];
   const pages = await db.select({ id: whiteboardPages.id, position: whiteboardPages.position, title: whiteboardPages.title }).from(whiteboardPages).where(eq(whiteboardPages.sessionId, lectureId)).orderBy(asc(whiteboardPages.position));
   const extractions = pages.length ? await db.select().from(whiteboardExtractions).where(inArray(whiteboardExtractions.pageId, pages.map((p) => p.id))) : [];
+  const snapByPage = new Map(pages.length ? (await latestSnapshots(lectureId)).map((s) => [s.pageId, s.fileAssetId]) : []);
   const revisions = note ? await db.select({ id: noteRevisions.id, revision: noteRevisions.revision, summary: noteRevisions.summary, createdAt: noteRevisions.createdAt }).from(noteRevisions).where(eq(noteRevisions.noteId, note.id)).orderBy(desc(noteRevisions.createdAt)).limit(20) : [];
 
   return {
@@ -61,7 +63,7 @@ export async function getReviewContent(lectureId: string) {
       refs: q.sourceRefs,
       options: options.filter((o) => o.questionId === q.id).map((o) => ({ id: o.id, text: o.text, isCorrect: o.isCorrect })),
     })),
-    extractions: extractions.map((e) => ({ id: e.id, pageId: e.pageId, page: (pages.find((p) => p.id === e.pageId)?.position ?? 0) + 1, kind: e.kind, provider: e.provider, content: e.correctedContent ?? e.content, needsReview: e.needsReview && !e.correctedContent })),
+    extractions: extractions.map((e) => ({ id: e.id, pageId: e.pageId, page: (pages.find((p) => p.id === e.pageId)?.position ?? 0) + 1, kind: e.kind, provider: e.provider, content: e.correctedContent ?? e.content, needsReview: e.needsReview && !e.correctedContent, imageAssetId: snapByPage.get(e.pageId) ?? null, pageTitle: pages.find((p) => p.id === e.pageId)?.title ?? null })),
     revisions: revisions.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })),
   };
 }

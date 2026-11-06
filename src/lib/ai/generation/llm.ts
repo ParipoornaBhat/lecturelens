@@ -2,6 +2,7 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
+import { aiConfig, openRouterHeaders } from "@/lib/ai/config";
 import { env } from "@/lib/env";
 import { notesPrompt, notesSummaryPrompt, notesTopicsPrompt, PROMPT_VERSIONS, qaPrompt, quizPrompt, studyAidsPrompt, SYSTEM_GROUNDED } from "./prompts";
 import {
@@ -25,7 +26,7 @@ export interface StructuredModel {
   readonly model: string;
   /** Local/small models do better with several short requests than one long one. */
   readonly prefersSmallRequests?: boolean;
-  generate<T>(opts: { system: string; prompt: string; schema: z.ZodType<T>; maxTokens?: number }): Promise<{ data: T; inputTokens?: number; outputTokens?: number }>;
+  generate<T>(opts: { system: string; prompt: string; schema: z.ZodType<T>; maxTokens?: number }): Promise<{ data: T; inputTokens?: number; outputTokens?: number; /** Model that actually answered (after fallbacks). */ model?: string }>;
 }
 
 export class GenerationError extends Error {
@@ -67,37 +68,125 @@ export class AnthropicModel implements StructuredModel {
   }
 }
 
-/** Any OpenAI-compatible chat-completions endpoint in JSON mode, validated with Zod. */
+/**
+ * Pull a JSON object out of a model reply. Free models often wrap JSON in ```json fences or add a
+ * sentence before it, and some ignore `response_format`.
+ */
+export function extractJson(content: string): unknown {
+  const text = content.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+  try {
+    return JSON.parse(text);
+  } catch {
+    /* fall through */
+  }
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (fenced) {
+    try {
+      return JSON.parse(fenced[1]);
+    } catch {
+      /* fall through */
+    }
+  }
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start >= 0 && end > start) return JSON.parse(text.slice(start, end + 1));
+  throw new SyntaxError("No JSON object in the reply");
+}
+
+type ChatMessage = { role: "system" | "user" | "assistant"; content: string | unknown[] };
+
+/**
+ * Any OpenAI-compatible chat-completions endpoint (OpenRouter, Groq, OpenAI, Together, …), validated
+ * with Zod. `models` is tried in order: a rate-limited, unavailable or badly-formatted model falls
+ * through to the next, which is what makes free tiers usable in practice.
+ */
 export class OpenAICompatibleModel implements StructuredModel {
-  readonly provider = "openai-compatible";
-  constructor(private apiKey: string, readonly model: string, private baseUrl: string) {}
+  readonly model: string;
+  constructor(
+    private apiKey: string,
+    private models: string[],
+    private baseUrl: string,
+    readonly provider = "openai-compatible",
+  ) {
+    this.model = models[0];
+  }
+
+  /** One chat call. Returns the reply text or throws a GenerationError. */
+  async chat(model: string, messages: ChatMessage[], opts: { maxTokens?: number; json?: boolean; timeoutMs?: number }) {
+    let res: Response;
+    try {
+      res = await fetch(`${this.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json", ...openRouterHeaders(this.baseUrl) },
+        body: JSON.stringify({
+          model,
+          max_tokens: opts.maxTokens ?? 12000,
+          temperature: 0.2,
+          ...(opts.json ? { response_format: { type: "json_object" } } : {}),
+          messages,
+        }),
+        signal: AbortSignal.timeout(opts.timeoutMs ?? 240_000),
+      });
+    } catch (err) {
+      throw new GenerationError(`Can't reach ${model}: ${(err as Error).message}`, true);
+    }
+    if (!res.ok) {
+      const body = (await res.text()).slice(0, 300);
+      throw new GenerationError(`${model} returned ${res.status}: ${body}`, res.status >= 500 || res.status === 429 || res.status === 408 || res.status === 404 || res.status === 400);
+    }
+    const json = (await res.json()) as {
+      model?: string;
+      error?: { message?: string; code?: number };
+      choices?: { message?: { content?: string | null }; finish_reason?: string }[];
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    };
+    // OpenRouter reports upstream failures inside a 200 response.
+    if (json.error) throw new GenerationError(`${model}: ${json.error.message ?? "provider error"}`, true);
+    const content = json.choices?.[0]?.message?.content ?? "";
+    if (!content.trim()) throw new GenerationError(`${model} returned an empty reply.`, true);
+    return { content, finish: json.choices?.[0]?.finish_reason, usedModel: json.model ?? model, inputTokens: json.usage?.prompt_tokens, outputTokens: json.usage?.completion_tokens };
+  }
+
   async generate<T>(opts: { system: string; prompt: string; schema: z.ZodType<T>; maxTokens?: number }) {
     const schemaJson = JSON.stringify(z.toJSONSchema(opts.schema));
-    const res = await fetch(`${this.baseUrl.replace(/\/$/, "")}/chat/completions`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${this.apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: this.model,
-        max_tokens: opts.maxTokens ?? 16000,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: `${opts.system}\n\nRespond with a single JSON object matching this JSON schema:\n${schemaJson}` },
-          { role: "user", content: opts.prompt },
-        ],
-      }),
-      signal: AbortSignal.timeout(180_000),
-    });
-    if (!res.ok) throw new GenerationError(`Language model error ${res.status}: ${(await res.text()).slice(0, 300)}`, res.status >= 500 || res.status === 429);
-    const json = (await res.json()) as { choices: { message: { content: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(json.choices[0]?.message.content ?? "");
-    } catch {
-      throw new GenerationError("The model returned invalid JSON.", true);
+    const errors: string[] = [];
+    let inputTokens = 0;
+    let outputTokens = 0;
+    for (const model of this.models) {
+      const messages: ChatMessage[] = [
+        { role: "system", content: `${opts.system}\n\nRespond with a single JSON object (no prose, no code fences) matching this JSON schema:\n${schemaJson}` },
+        { role: "user", content: opts.prompt },
+      ];
+      // Up to two tries per model: the second feeds the validation error back.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        let r: Awaited<ReturnType<OpenAICompatibleModel["chat"]>>;
+        try {
+          r = await this.chat(model, messages, { maxTokens: opts.maxTokens, json: true });
+        } catch (err) {
+          errors.push((err as Error).message);
+          if (err instanceof GenerationError && !err.retryable) throw err;
+          break; // next model
+        }
+        inputTokens += r.inputTokens ?? 0;
+        outputTokens += r.outputTokens ?? 0;
+        let parsed: unknown;
+        try {
+          parsed = extractJson(r.content);
+        } catch {
+          const why = r.finish === "length" ? "the reply was cut off" : "the reply was not valid JSON";
+          errors.push(`${model}: ${why}`);
+          if (r.finish === "length") break;
+          messages.push({ role: "assistant", content: r.content.slice(0, 6000) }, { role: "user", content: "That was not valid JSON. Reply again with only the JSON object." });
+          continue;
+        }
+        const result = opts.schema.safeParse(repairJson(parsed));
+        if (result.success) return { data: result.data, inputTokens, outputTokens, model: r.usedModel };
+        const issues = result.error.issues.slice(0, 6).map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+        errors.push(`${model}: format mismatch (${issues})`);
+        messages.push({ role: "assistant", content: r.content.slice(0, 8000) }, { role: "user", content: `The JSON did not match the schema: ${issues}. Fix these problems and reply with the corrected JSON only.` });
+      }
     }
-    const result = opts.schema.safeParse(parsed);
-    if (!result.success) throw new GenerationError("The model returned output that didn't match the expected format.", true);
-    return { data: result.data, inputTokens: json.usage?.prompt_tokens, outputTokens: json.usage?.completion_tokens };
+    throw new GenerationError(`No model produced usable output. ${errors.slice(-4).join(" | ")}`.slice(0, 900), true);
   }
 }
 
@@ -207,8 +296,8 @@ export class LlmGenerators implements LectureNotesGenerator, QuizGenerator, Lect
   constructor(private llm: StructuredModel) {
     this.parallel = !llm.prefersSmallRequests;
   }
-  private meta(version: string, r: { inputTokens?: number; outputTokens?: number }): GenerationMeta {
-    return { provider: this.llm.provider, model: this.llm.model, promptVersion: version, isMock: false, inputTokens: r.inputTokens, outputTokens: r.outputTokens };
+  private meta(version: string, r: { inputTokens?: number; outputTokens?: number; model?: string }): GenerationMeta {
+    return { provider: this.llm.provider, model: r.model ?? this.llm.model, promptVersion: version, isMock: false, inputTokens: r.inputTokens, outputTokens: r.outputTokens };
   }
   async generateNotes(src: LectureSources) {
     if (!this.llm.prefersSmallRequests) {
@@ -252,8 +341,9 @@ export class LlmGenerators implements LectureNotesGenerator, QuizGenerator, Lect
 
 export function configuredModel(): StructuredModel | null {
   const e = env();
-  if (e.LLM_PROVIDER === "anthropic") return new AnthropicModel(e.LLM_API_KEY!, e.LLM_MODEL || "claude-opus-5-5");
-  if (e.LLM_PROVIDER === "openai-compatible") return new OpenAICompatibleModel(e.LLM_API_KEY!, e.LLM_MODEL || "gpt-4o-mini", e.LLM_BASE_URL);
-  if (e.LLM_PROVIDER === "ollama") return new OllamaModel(e.LLM_MODEL || "qwen2.5:7b", e.OLLAMA_BASE_URL, e.OLLAMA_NUM_CTX);
+  const { llm } = aiConfig();
+  if (e.LLM_PROVIDER === "anthropic") return new AnthropicModel(e.LLM_API_KEY!, llm.models[0]);
+  if (e.LLM_PROVIDER === "openai-compatible" || e.LLM_PROVIDER === "openrouter") return new OpenAICompatibleModel(e.LLM_API_KEY!, llm.models, llm.baseUrl, e.LLM_PROVIDER);
+  if (e.LLM_PROVIDER === "ollama") return new OllamaModel(llm.models[0], e.OLLAMA_BASE_URL, e.OLLAMA_NUM_CTX);
   return null;
 }

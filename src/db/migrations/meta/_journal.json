@@ -29,6 +29,13 @@
       "when": 1793810632383,
       "tag": "0003_indexes_and_constraints",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1793989707221,
+      "tag": "0004_class_groups",
+      "breakpoints": true
     }
   ]
 }

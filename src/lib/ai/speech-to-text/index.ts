@@ -1,4 +1,5 @@
 import "server-only";
+import { aiConfig } from "@/lib/ai/config";
 import { env } from "@/lib/env";
 import { LocalWhisperSpeechToText } from "./local-whisper";
 
@@ -62,11 +63,13 @@ export class MockSpeechToText implements SpeechToTextProvider {
  * self-hosted faster-whisper servers, …) via `verbose_json` segment timestamps.
  */
 export class OpenAICompatibleSpeechToText implements SpeechToTextProvider {
-  readonly name = "openai-compatible";
+  readonly name: string;
   readonly isMock = false;
   constructor(
-    private cfg: { baseUrl: string; apiKey: string; model: string; language?: string },
-  ) {}
+    private cfg: { name?: string; baseUrl: string; apiKey: string; model: string; language?: string },
+  ) {
+    this.name = cfg.name ?? "openai-compatible";
+  }
 
   async transcribe(input: { audio: Buffer; mimeType: string; durationMs: number; language?: string }) {
     const ext = input.mimeType.includes("ogg") ? "ogg" : input.mimeType.includes("mp4") ? "mp4" : input.mimeType.includes("wav") ? "wav" : "webm";
@@ -76,7 +79,8 @@ export class OpenAICompatibleSpeechToText implements SpeechToTextProvider {
     form.set("response_format", "verbose_json");
     form.append("timestamp_granularities[]", "segment");
     const lang = input.language ?? this.cfg.language;
-    if (lang) form.set("language", lang);
+    // The API takes one ISO-639-1 code; for mixed speech (e.g. "kn-en") Whisper detects the language itself.
+    if (lang && /^[a-z]{2}$/.test(lang)) form.set("language", lang);
 
     const res = await fetch(`${this.cfg.baseUrl.replace(/\/$/, "")}/audio/transcriptions`, {
       method: "POST",
@@ -120,12 +124,14 @@ let provider: SpeechToTextProvider | undefined;
 export function speechToText(): SpeechToTextProvider {
   if (provider) return provider;
   const e = env();
+  const { stt } = aiConfig();
   provider =
-    e.SPEECH_TO_TEXT_PROVIDER === "openai-compatible"
+    e.SPEECH_TO_TEXT_PROVIDER === "openai-compatible" || e.SPEECH_TO_TEXT_PROVIDER === "groq"
       ? new OpenAICompatibleSpeechToText({
-          baseUrl: e.SPEECH_TO_TEXT_BASE_URL,
+          name: e.SPEECH_TO_TEXT_PROVIDER,
+          baseUrl: stt.baseUrl,
           apiKey: e.SPEECH_TO_TEXT_API_KEY!,
-          model: e.SPEECH_TO_TEXT_MODEL,
+          model: stt.model,
           language: e.SPEECH_TO_TEXT_LANGUAGE,
         })
       : e.SPEECH_TO_TEXT_PROVIDER === "local-whisper"

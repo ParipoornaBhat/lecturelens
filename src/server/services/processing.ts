@@ -24,6 +24,9 @@ import {
   type SourceRef,
 } from "@/db/schema";
 import { generators, type GeneratedSourceRef, type LectureSources, type NotesOutput, type QuizOutput } from "@/lib/ai/generation";
+import { ocrEnabled, readBoardImage, readingToText } from "@/lib/ai/ocr";
+import { latestSnapshots } from "./board";
+import { readFileAsset } from "./files";
 import type { AuthUser } from "@/lib/auth/session";
 import { createLogger } from "@/lib/logging";
 import { enqueue } from "@/lib/queue";
@@ -58,7 +61,7 @@ const QUIZ_SIZE = 5;
 export async function startProcessing(user: AuthUser | null, lectureId: string, kind: JobKind = "end_of_lecture") {
   const [lecture] = await db.select().from(lectureSessions).where(eq(lectureSessions.id, lectureId));
   if (!lecture) throw new AppError("NOT_FOUND", "Lecture not found");
-  if (["draft", "live", "paused"].includes(lecture.status)) throw new AppError("CONFLICT", "End the lecture before generating notes.");
+  if (["live", "paused"].includes(lecture.status)) throw new AppError("CONFLICT", "End the lecture before generating notes.");
   if (lecture.status === "published") throw new AppError("CONFLICT", "Unpublish the lecture before regenerating its material.");
 
   const [running] = await db
@@ -70,7 +73,8 @@ export async function startProcessing(user: AuthUser | null, lectureId: string, 
   const job = await db.transaction(async (tx) => {
     const [j] = await tx.insert(processingJobs).values({ sessionId: lectureId, kind, requestedById: user?.id ?? null }).returning();
     await tx.insert(processingJobSteps).values(STEPS[kind].map((key, position) => ({ jobId: j.id, key, position })));
-    if (kind === "end_of_lecture") await tx.update(lectureSessions).set({ status: "processing" }).where(eq(lectureSessions.id, lectureId));
+    // A draft that was never run live (material uploaded afterwards) is closed here.
+    if (kind === "end_of_lecture") await tx.update(lectureSessions).set({ status: "processing", ...(lecture.status === "draft" ? { startedAt: lecture.startedAt ?? new Date(), endedAt: new Date() } : {}) }).where(eq(lectureSessions.id, lectureId));
     return j;
   });
   await enqueue("process-lecture", { jobId: job.id }, { dedupeKey: `job:${job.id}`, maxAttempts: 10 });
@@ -221,12 +225,12 @@ async function verifyCapture(lectureId: string) {
 }
 
 /**
- * Whiteboard → text. Typed text objects are exact. Handwritten strokes need handwriting recognition
- * (OCR provider, configurable); without one, pages with handwriting are flagged for faculty to describe
- * instead of guessing.
+ * Whiteboard → text. Typed text objects are exact. Handwriting and blackboard photos are read by the
+ * OCR vision model (OCR_PROVIDER) and always marked for faculty review; without OCR, or when it
+ * fails, those pages are flagged for faculty to describe instead of guessing.
  */
 async function extractBoard(lectureId: string) {
-  const pages = await db.select({ id: whiteboardPages.id, position: whiteboardPages.position }).from(whiteboardPages).where(and(eq(whiteboardPages.sessionId, lectureId), isNull(whiteboardPages.deletedAtMs)));
+  const pages = await db.select({ id: whiteboardPages.id, position: whiteboardPages.position, title: whiteboardPages.title, isPhoto: sql<boolean>`${whiteboardPages.title} like 'Board photo%'` }).from(whiteboardPages).where(and(eq(whiteboardPages.sessionId, lectureId), isNull(whiteboardPages.deletedAtMs)));
   if (!pages.length) return { pages: 0, pagesNeedingDescription: 0 };
   const ids = pages.map((p) => p.id);
   // A fixed number of queries per lecture, however many pages it has.
@@ -241,25 +245,55 @@ async function extractBoard(lectureId: string) {
     .filter((t) => t.text?.trim())
     .map((t) => ({ pageId: t.pageId, provider: "board-text", kind: "text" as const, content: t.text!.trim(), confidence: 1 }));
   let flagged = 0;
+  let read = 0;
+  const snaps = ocrEnabled() ? new Map((await latestSnapshots(lectureId)).map((s) => [s.pageId, s])) : new Map<string, { fileAssetId: string; id?: string }>();
+  const toRead = pages.filter((p) => ((strokesOn.get(p.id) ?? 0) > 0 || p.isPhoto) && !hasCorrection.has(p.id));
+  // Read pages a few at a time: fast, but gentle on free-tier rate limits.
+  const readings = new Map<string, { content: string; confidence: number; model: string }>();
+  for (let i = 0; i < toRead.length; i += 3) {
+    await Promise.all(
+      toRead.slice(i, i + 3).map(async (p) => {
+        const snap = snaps.get(p.id);
+        if (!snap) return;
+        try {
+          const file = await readFileAsset(snap.fileAssetId);
+          if (!file) return;
+          const r = await readBoardImage(file.body, file.asset.contentType, { hint: p.isPhoto ? "photo of a classroom board" : `smart-board page ${p.position + 1}` });
+          const content = readingToText(r);
+          if (content.trim()) readings.set(p.id, { content, confidence: r.confidence, model: r.model });
+        } catch (err) {
+          log.warn("board OCR failed", { lectureId, pageId: p.id, error: (err as Error).message });
+        }
+      }),
+    );
+  }
   for (const p of pages) {
     const strokes = strokesOn.get(p.id) ?? 0;
-    if (strokes > 0 && !hasCorrection.has(p.id)) {
+    const reading = readings.get(p.id);
+    if (reading) {
+      read++;
+      rows.push({ pageId: p.id, provider: `ocr:${reading.model}`.slice(0, 120), kind: "text", content: reading.content, confidence: reading.confidence, needsReview: true });
+      continue;
+    }
+    if ((strokes > 0 || p.isPhoto) && !hasCorrection.has(p.id)) {
       flagged++;
       rows.push({
         pageId: p.id,
         provider: "handwriting-pending",
         kind: "diagram",
-        content: `Handwritten content on board page ${p.position + 1} (${strokes} strokes) — add a description so it can be used in the notes.`,
+        content: p.isPhoto
+          ? `Board photo on page ${p.position + 1} — type what's written so it can be used in the notes${ocrEnabled() ? " (automatic reading failed)" : ""}.`
+          : `Handwritten content on board page ${p.position + 1} (${strokes} strokes) — add a description so it can be used in the notes.`,
         confidence: 0,
         needsReview: true,
       });
     }
   }
   await db.transaction(async (tx) => {
-    await tx.delete(whiteboardExtractions).where(and(inArray(whiteboardExtractions.pageId, ids), inArray(whiteboardExtractions.provider, ["board-text", "handwriting-pending"]), isNull(whiteboardExtractions.correctedContent)));
+    await tx.delete(whiteboardExtractions).where(and(inArray(whiteboardExtractions.pageId, ids), sql`(${whiteboardExtractions.provider} in ('board-text', 'handwriting-pending') or ${whiteboardExtractions.provider} like 'ocr:%')`, isNull(whiteboardExtractions.correctedContent)));
     if (rows.length) await tx.insert(whiteboardExtractions).values(rows);
   });
-  return { pages: pages.length, pagesNeedingDescription: flagged };
+  return { pages: pages.length, pagesReadByOcr: read, pagesNeedingDescription: flagged };
 }
 
 /** Map generator source refs (slide/page numbers) to stored references (ids). */

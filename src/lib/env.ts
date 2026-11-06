@@ -26,27 +26,39 @@ const schema = z
     REDIS_URL: z.string().optional(),
 
     /** local-whisper = offline Whisper on this machine (no API key); openai-compatible = hosted Whisper API. */
-    SPEECH_TO_TEXT_PROVIDER: z.enum(["mock", "openai-compatible", "local-whisper"]).default("mock"),
+    /** groq = Groq's hosted Whisper (free tier, very fast) – a preset of openai-compatible. */
+    SPEECH_TO_TEXT_PROVIDER: z.enum(["mock", "openai-compatible", "local-whisper", "groq"]).default("mock"),
     /** Hugging Face ONNX Whisper model for local-whisper (base = fast on CPU; small = more accurate). */
     WHISPER_MODEL: z.string().default("onnx-community/whisper-base"),
     WHISPER_CACHE_DIR: z.string().optional(),
     SPEECH_TO_TEXT_API_KEY: z.string().optional(),
-    SPEECH_TO_TEXT_BASE_URL: z.string().default("https://api.openai.com/v1"),
-    SPEECH_TO_TEXT_MODEL: z.string().default("whisper-1"),
+    /** Defaults per provider: groq → api.groq.com, openai-compatible → api.openai.com. */
+    SPEECH_TO_TEXT_BASE_URL: z.string().optional(),
+    /** Defaults per provider: groq → whisper-large-v3-turbo, openai-compatible → whisper-1. */
+    SPEECH_TO_TEXT_MODEL: z.string().optional(),
     SPEECH_TO_TEXT_LANGUAGE: z.string().optional(),
 
-    OCR_PROVIDER: z.enum(["mock", "openai-compatible"]).default("mock"),
+    /** Board handwriting and blackboard photos → text with a vision model. openrouter = free vision models. */
+    OCR_PROVIDER: z.enum(["mock", "openai-compatible", "openrouter"]).default("mock"),
+    /** Falls back to LLM_API_KEY (handy when OCR and notes both use OpenRouter). */
     OCR_API_KEY: z.string().optional(),
+    /** Comma-separated vision models, tried in order. */
+    OCR_MODEL: z.string().optional(),
+    OCR_BASE_URL: z.string().optional(),
 
-    /** "mock" = offline extractive generator built only from the captured lecture (clearly labelled). */
-    LLM_PROVIDER: z.enum(["mock", "openai-compatible", "anthropic", "ollama"]).default("mock"),
+    /**
+     * "mock" = offline extractive generator built only from the captured lecture (clearly labelled).
+     * "openrouter" = OpenRouter (free ":free" models) with automatic fallback across LLM_MODEL.
+     */
+    LLM_PROVIDER: z.enum(["mock", "openai-compatible", "anthropic", "ollama", "openrouter"]).default("mock"),
     /** Local LLM via Ollama (no API key needed). */
     OLLAMA_BASE_URL: z.string().default("http://localhost:11434"),
     /** Minimum context window; grows per request when a long lecture needs more. */
     OLLAMA_NUM_CTX: z.coerce.number().int().min(2048).max(131072).default(4096),
     LLM_API_KEY: z.string().optional(),
+    /** For openrouter / openai-compatible a comma-separated list is tried in order (fallbacks). */
     LLM_MODEL: z.string().optional(),
-    LLM_BASE_URL: z.string().default("https://api.openai.com/v1"),
+    LLM_BASE_URL: z.string().optional(),
 
     /** Email delivery: log (store only, dev) | smtp | resend */
     MAIL_PROVIDER: z.enum(["log", "smtp", "resend"]).default("log"),
@@ -80,7 +92,10 @@ const schema = z
     }
     if (env.MAIL_PROVIDER === "smtp" && !env.SMTP_URL) ctx.addIssue({ code: "custom", path: ["SMTP_URL"], message: "SMTP_URL is required when MAIL_PROVIDER=smtp" });
     if (env.MAIL_PROVIDER === "resend" && !env.RESEND_API_KEY) ctx.addIssue({ code: "custom", path: ["RESEND_API_KEY"], message: "RESEND_API_KEY is required when MAIL_PROVIDER=resend" });
-    if (env.SPEECH_TO_TEXT_PROVIDER === "openai-compatible" && !env.SPEECH_TO_TEXT_API_KEY) {
+    if (env.OCR_PROVIDER !== "mock" && !env.OCR_API_KEY && !env.LLM_API_KEY) {
+      ctx.addIssue({ code: "custom", path: ["OCR_API_KEY"], message: "OCR_API_KEY (or LLM_API_KEY) is required for a non-mock OCR provider" });
+    }
+    if ((env.SPEECH_TO_TEXT_PROVIDER === "openai-compatible" || env.SPEECH_TO_TEXT_PROVIDER === "groq") && !env.SPEECH_TO_TEXT_API_KEY) {
       ctx.addIssue({
         code: "custom",
         path: ["SPEECH_TO_TEXT_API_KEY"],
