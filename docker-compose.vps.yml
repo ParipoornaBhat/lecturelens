@@ -1,0 +1,66 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# LectureLens Production VPS Compose
+# Architecture: Next.js Web on Vercel + PostgreSQL & Background Worker on VPS
+# Object Storage: Cloudflare R2 (S3-compatible)
+# ─────────────────────────────────────────────────────────────────────────────
+
+name: lecturelens-vps
+
+services:
+  # ── PostgreSQL 17 (Production) ─────────────────────────────────────────────
+  postgres:
+    image: postgres:17-alpine
+    container_name: lecturelens-vps-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+      POSTGRES_DB: ${POSTGRES_DB:-lecturelens}
+    ports:
+      # Securely bind to local interface or private VPN (wireguard/tailscale)
+      # When Vercel connects directly, proxy via PgBouncer or enable SSL
+      - "${POSTGRES_BIND_IP:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - vps_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+
+  # ── Background Worker (Node 22 + ffmpeg) ───────────────────────────────────
+  # Handles audio ingestion, ffmpeg slicing, Whisper, AI generation, mail outbox
+  worker:
+    container_name: lecturelens-vps-worker
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.worker
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - path: .env.production
+        required: true
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-lecturelens}
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-s3}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+    volumes:
+      - vps_whisper_cache:/app/data/models
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+
+volumes:
+  vps_pgdata:
+    name: lecturelens_vps_pgdata
+  vps_whisper_cache:
+    name: lecturelens_vps_whisper_cache

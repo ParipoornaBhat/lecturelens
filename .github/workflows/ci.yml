@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main, 'agent/**']
+  pull_request:
+    branches: [master, main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Typecheck, Lint, Test & Build
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: lecturelens_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/lecturelens_test
+      AUTH_SECRET: ci_auth_secret_minimum_32_characters_random_key_testing_only
+      SESSION_TTL_DAYS: 14
+      STORAGE_DRIVER: local
+      LOCAL_STORAGE_DIR: ./storage
+      QUEUE_DRIVER: postgres
+      LLM_PROVIDER: mock
+      OCR_PROVIDER: mock
+      SPEECH_TO_TEXT_PROVIDER: mock
+      MAIL_PROVIDER: log
+      STUDENT_LINK_TTL_DAYS: 180
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Database Migrations
+        run: pnpm --filter @lecturelens/db db:migrate
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Run Unit & Integration Tests
+        run: pnpm test
+
+      - name: Build Web & Worker
+        run: pnpm build
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
+          NODE_ENV: production

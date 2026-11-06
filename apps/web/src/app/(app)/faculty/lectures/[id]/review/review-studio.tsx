@@ -11,8 +11,7 @@ import {
   FileText,
   Layers,
   ListChecks,
-  Loader2,
-  Mail,
+  Loader2,
   PenLine,
   RefreshCw,
   Send,
@@ -44,7 +43,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/client/api";
 import { formatClock, formatDateTime } from "@/lib/format";
 import type { ReviewContent } from "@/server/services/review";
+import type { ReviewGateStatus } from "@/server/services/delivery";
 import { AidsTab } from "./aids-tab";
+import { SendTab } from "./send-tab";
 
 type Job = Parameters<typeof ProcessingTracker>[0]["initial"];
 type Section = ReviewContent["sections"][number];
@@ -69,7 +70,9 @@ export function ReviewStudio({
   enrolled,
   sentCount,
   permissions,
+  gate,
 }: {
+  gate: ReviewGateStatus;
   aids: Parameters<typeof AidsTab>[0]["aids"];
   lecture: { id: string; title: string; status: string; sentAt: string | null; courseCode: string; courseTitle: string; section: string };
   content: ReviewContent;
@@ -187,15 +190,9 @@ export function ReviewStudio({
           enrolled={enrolled}
           sentCount={sentCount}
           canPublish={permissions.publish}
-          checks={[
-            { ok: !!content.note, label: "Notes generated", detail: `${content.sections.length} sections` },
-            { ok: flaggedSections === 0, warn: true, label: "Note sections reviewed", detail: flaggedSections ? `${flaggedSections} section(s) flagged for review` : "Nothing flagged" },
-            { ok: content.questions.length > 0, warn: true, label: "Practice quiz", detail: content.questions.length ? `${content.questions.length} questions${content.quiz?.required ? " · required" : ""}` : "No quiz" },
-            { ok: flaggedQuestions === 0, warn: true, label: "Quiz quality checks", detail: flaggedQuestions ? `${flaggedQuestions} question(s) flagged` : "All checks passed" },
-            { ok: boardPending === 0, warn: true, label: "Board pages described", detail: boardPending ? `${boardPending} page(s) with handwriting need a description` : "Done" },
-            { ok: enrolled > 0, label: "Students enrolled", detail: `${enrolled} students in this section` },
-          ]}
+          gate={gate}
           hasQuiz={content.questions.length > 0}
+          onSelectTab={setTab}
           onSent={() => router.refresh()}
         />
       )}
@@ -598,78 +595,6 @@ function ExtractionEditor({ lectureId, e, canEdit }: { lectureId: string; e: Rev
           {isOcr ? "Approve text" : "Save description"}
         </Button>
       )}
-    </div>
-  );
-}
-
-/* ---------------------------------- Send ---------------------------------- */
-
-function SendTab({ lectureId, published, enrolled, sentCount, canPublish, checks, hasQuiz, onSent }: { lectureId: string; published: boolean; enrolled: number; sentCount: number; canPublish: boolean; checks: { ok: boolean; warn?: boolean; label: string; detail: string }[]; hasQuiz: boolean; onSent: () => void }) {
-  const [includeQuiz, setIncludeQuiz] = useState(hasQuiz);
-  const [confirm, setConfirm] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const blocking = checks.filter((c) => !c.ok && !c.warn);
-  const newStudents = Math.max(0, enrolled - sentCount);
-
-  const send = async () => {
-    setBusy(true);
-    try {
-      const r = await api<{ sent: number; enrolled: number }>(`/api/lectures/${lectureId}/send`, { method: "POST", json: { includeQuiz } });
-      toast.success(r.sent ? `Sent to ${r.sent} student${r.sent === 1 ? "" : "s"}.` : "Already sent to everyone enrolled.");
-      setConfirm(false);
-      onSent();
-    } catch (err) {
-      toast.error((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
-      <div className="rounded-xl border bg-card p-5">
-        <h3 className="mb-4 font-medium">Before sending</h3>
-        <ul className="grid gap-3">
-          {checks.map((c) => (
-            <li key={c.label} className="flex items-start gap-3 text-sm">
-              {c.ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" /> : c.warn ? <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning-foreground dark:text-warning" /> : <AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" />}
-              <div><p className="font-medium">{c.label}</p><p className="text-xs text-muted-foreground">{c.detail}</p></div>
-            </li>
-          ))}
-        </ul>
-      </div>
-      <div className="h-fit rounded-xl border bg-card p-5">
-        <span className="flex size-10 items-center justify-center rounded-xl bg-accent text-accent-foreground"><Mail className="size-5" /></span>
-        <h3 className="mt-3 font-medium">{published ? "Sent to the class" : "Send to the class"}</h3>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Each student gets one email with a personal link — no login or app. It opens the recap, full notes, every slide and board page{includeQuiz ? ", the practice quiz" : ""} and Q&amp;A for this lecture.
-        </p>
-        {hasQuiz && !published && (
-          <label className="mt-4 flex items-center justify-between rounded-lg border p-3 text-sm">
-            Include the practice quiz
-            <Switch checked={includeQuiz} onCheckedChange={setIncludeQuiz} />
-          </label>
-        )}
-        {canPublish ? (
-          <Button size="lg" className="mt-4 h-10 w-full" disabled={blocking.length > 0 || (published && newStudents === 0)} onClick={() => setConfirm(true)}>
-            <Send /> {published ? (newStudents ? `Send to ${newStudents} new student${newStudents === 1 ? "" : "s"}` : `Sent to all ${sentCount}`) : `Send to ${enrolled} student${enrolled === 1 ? "" : "s"}`}
-          </Button>
-        ) : (
-          <p className="mt-4 text-xs text-muted-foreground">Only the lecture&apos;s faculty can send.</p>
-        )}
-      </div>
-      <AlertDialog open={confirm} onOpenChange={setConfirm}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Send to {published ? newStudents : enrolled} students?</AlertDialogTitle>
-            <AlertDialogDescription>This publishes the notes{includeQuiz ? " and quiz" : ""} and emails every enrolled student their personal link. You can unpublish later to make changes.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={send} disabled={busy}>{busy && <Loader2 className="animate-spin" />} Send</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }

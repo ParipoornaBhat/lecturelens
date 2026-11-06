@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { courseEnrollments, courseOfferings, courses, lectureAccessLinks } from "@/db/schema";
 import { can, getLectureForUser, getStaffMembership, requireUser } from "@/server/authz";
 import { AppError } from "@/server/errors";
+import { getReviewGateStatus } from "@/server/services/delivery";
 import { latestJob } from "@/server/services/processing";
 import { getReviewContent, getStudyAids } from "@/server/services/review";
 import { ReviewStudio } from "./review-studio";
@@ -27,13 +28,14 @@ async function Review({ params }: { params: PageProps<"/faculty/lectures/[id]/re
   });
   const membership = await getStaffMembership(user.id, lecture.offeringId);
   const isOwner = lecture.facultyId === user.id || (membership && membership.role !== "ta");
-  const [content, job, [course], [{ enrolled }], [{ sent }], aids] = await Promise.all([
+  const [content, job, [course], [{ enrolled }], [{ sent }], aids, gate] = await Promise.all([
     getReviewContent(lecture.id),
     latestJob(lecture.id),
     db.select({ code: courses.code, title: courses.title, section: courseOfferings.section }).from(courseOfferings).innerJoin(courses, eq(courses.id, courseOfferings.courseId)).where(eq(courseOfferings.id, lecture.offeringId)),
     db.select({ enrolled: count() }).from(courseEnrollments).where(and(eq(courseEnrollments.offeringId, lecture.offeringId), eq(courseEnrollments.status, "active"))),
     db.select({ sent: count() }).from(lectureAccessLinks).where(eq(lectureAccessLinks.sessionId, lecture.id)),
     getStudyAids(lecture.id),
+    getReviewGateStatus(lecture.id),
   ]);
 
   return (
@@ -44,6 +46,7 @@ async function Review({ params }: { params: PageProps<"/faculty/lectures/[id]/re
       job={job}
       enrolled={enrolled}
       sentCount={sent}
+      gate={gate}
       permissions={{
         editNotes: !user.impersonator && (!!isOwner || !!membership?.canReviewNotes),
         editQuiz: !user.impersonator && (!!isOwner || !!membership?.canReviewQuizzes),
