@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { count, eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -12,6 +13,7 @@ import {
   semesters,
 } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth/session";
+import { PageSkeleton } from "@/components/layout/page";
 import { OnboardingWizard } from "./onboarding-wizard";
 
 export const metadata: Metadata = {
@@ -19,7 +21,17 @@ export const metadata: Metadata = {
   description: "Set up your college branches, academic year, teachers, and classes.",
 };
 
-export default async function OnboardingPage() {
+export const instant = false;
+
+export default function OnboardingPage() {
+  return (
+    <Suspense fallback={<PageSkeleton />}>
+      <OnboardingContent />
+    </Suspense>
+  );
+}
+
+async function OnboardingContent() {
   const user = await getCurrentUser();
   if (!user) {
     redirect("/login?next=/onboarding");

@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse, type NextRequest, connection } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { fileAssets } from "@/db/schema";
@@ -6,6 +6,7 @@ import { localStorageDriver, verifyLocalSignature } from "@/lib/storage";
 
 /** Serves local-disk files for signed, expiring URLs (development storage driver only). */
 export async function GET(req: NextRequest) {
+  await connection();
   const local = localStorageDriver();
   if (!local) return new NextResponse("Not found", { status: 404 });
   const sp = req.nextUrl.searchParams;

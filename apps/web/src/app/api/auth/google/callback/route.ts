@@ -1,11 +1,12 @@
 import { cookies } from "next/headers";
-import { type NextRequest, NextResponse } from "next/server";
+import { type NextRequest, NextResponse, connection } from "next/server";
 import { handleGoogleCallback } from "@/lib/auth/oauth";
 import { loadRolesAndPermissions, setSessionCookie } from "@/lib/auth/session";
 import { env } from "@/lib/env";
 import { homeFor } from "@/lib/permissions";
 
 export async function GET(request: NextRequest) {
+  await connection();
   const { searchParams } = new URL(request.url);
   const code = searchParams.get("code");
   const state = searchParams.get("state");

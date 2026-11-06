@@ -159,8 +159,12 @@ Password for all seeded development accounts is: `Lecture123!`
 LectureLens is engineered so colleges can run with zero recurring AI costs by utilizing generous hosted developer tiers:
 
 1. **Speech-to-Text (Transcription)**:
-   - **Groq** (`whisper-large-v3-turbo`): Up to 25 hours of audio transcription daily at zero cost.
-   - **Local Whisper** (`onnx-community/whisper-base`): Built-in offline ONNX model running inside the worker with zero external dependencies.
+   - **Groq Whisper (`whisper-large-v3-turbo`)**: Free tier limits explained in plain English:
+     • **Short audio blocks**: You can only transcribe about 2 hours of audio every hour.
+     • **Daily audio blocks**: You can only transcribe about 8 hours of audio total per day.
+     • **File size**: Your audio file must be smaller than 25 MB.
+     • **Speed limit**: You cannot send more than 20 audio files in a single minute.
+   - **Local Whisper (`onnx-community/whisper-base`)**: Built-in offline ONNX model running inside the worker with zero external dependencies.
 
 2. **Multimodal Board OCR (Handwriting & Diagrams)**:
    - **Google Gemini 2.0 Flash**: Generous free tier (up to 1,500 requests/day, 15 RPM) for transcribing board handwritten equations and diagrams.

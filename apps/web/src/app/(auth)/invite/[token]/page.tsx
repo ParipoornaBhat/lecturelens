@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -11,7 +12,15 @@ export const metadata: Metadata = {
   description: "Accept your invitation to join your college or university on LectureLens.",
 };
 
-export default async function InvitePage({ params }: { params: Promise<{ token: string }> }) {
+export default function InvitePage({ params }: { params: Promise<{ token: string }> }) {
+  return (
+    <Suspense fallback={<div className="text-center text-sm text-muted-foreground">Loading invitation...</div>}>
+      <InviteContent params={params} />
+    </Suspense>
+  );
+}
+
+async function InviteContent({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const invite = await getInvitationByToken(token);
 

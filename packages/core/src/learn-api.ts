@@ -1,5 +1,5 @@
-﻿import "server-only";
-import { NextResponse, type NextRequest } from "next/server";
+import "server-only";
+import { NextResponse, type NextRequest, connection } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "./auth/session";
 import { env } from "./env";
@@ -18,6 +18,7 @@ const log = createLogger("learn-api");
 export function learnHandler<P extends { lectureId: string }>(handler: (args: { req: NextRequest; access: StudentAccess; params: P }) => Promise<Response>) {
   return async (req: NextRequest, ctx: { params: Promise<P> }) => {
     try {
+      await connection();
       const params = await ctx.params;
       if (!/^[0-9a-f-]{36}$/i.test(params.lectureId)) throw new AppError("NOT_FOUND", "Not found");
       const token = req.headers.get("x-lecture-token") ?? req.nextUrl.searchParams.get("t");
@@ -36,6 +37,7 @@ export function learnHandler<P extends { lectureId: string }>(handler: (args: { 
       if (!access || access.lectureId !== params.lectureId) throw new AppError("NOT_FOUND", "This lecture link is invalid or has expired.");
       return await handler({ req, access, params });
     } catch (err) {
+      if (err instanceof Error && err.message.includes("`connection()` rejects")) throw err;
       if (err instanceof AppError) return NextResponse.json({ ok: false, error: { code: err.code, message: err.message } }, { status: err.status });
       if (err instanceof z.ZodError) return NextResponse.json({ ok: false, error: { code: "VALIDATION", message: "Invalid request" } }, { status: 422 });
       log.error("learn api error", { err, path: req.nextUrl.pathname });

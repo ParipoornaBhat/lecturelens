@@ -1,5 +1,5 @@
-﻿import "server-only";
-import { NextResponse, type NextRequest } from "next/server";
+import "server-only";
+import { NextResponse, type NextRequest, connection } from "next/server";
 import { z } from "zod";
 import type { AuthUser } from "./auth/session";
 import { env } from "./env";
@@ -41,12 +41,14 @@ export function apiHandler<P = Record<string, string>>(
 ) {
   return async (req: NextRequest, ctx: Ctx<P>) => {
     try {
+      await connection();
       assertSameOrigin(req);
       const user = await requireApiUser();
       if (!["GET", "HEAD", "OPTIONS"].includes(req.method)) assertNotImpersonating(user);
       const params = await ctx.params;
       return await handler({ req, user, params });
     } catch (err) {
+      if (err instanceof Error && err.message.includes("`connection()` rejects")) throw err;
       if (err instanceof AppError) return fail(err);
       if (err instanceof z.ZodError) {
         return fail(new AppError("VALIDATION", "Invalid request", z.flattenError(err)));

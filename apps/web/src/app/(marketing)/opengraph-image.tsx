@@ -1,7 +1,5 @@
 import { ImageResponse } from "next/og";
 
-export const runtime = "edge";
-
 export const alt = "LectureLens — AI Lecture Intelligence for Colleges";
 export const size = {
   width: 1200,

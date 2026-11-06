@@ -152,7 +152,7 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
           </div>
 
           <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-border pt-8 text-xs text-muted-foreground sm:flex-row">
-            <p>© {new Date().getFullYear()} {brand.name}. All rights reserved.</p>
+            <p>© 2026 {brand.name}. All rights reserved.</p>
             <p className="flex items-center gap-4">
               <Link href="/privacy" className="hover:underline">Privacy</Link>
               <Link href="/terms" className="hover:underline">Terms</Link>

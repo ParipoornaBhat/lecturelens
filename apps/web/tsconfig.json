@@ -19,8 +19,6 @@
     }
   },
   "include": [
-    "../../next-env.d.ts",
-    "../../.next/types/**/*.ts",
     "next-env.d.ts",
     "src/**/*.ts",
     "src/**/*.tsx",

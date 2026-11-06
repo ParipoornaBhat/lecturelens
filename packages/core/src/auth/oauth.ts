@@ -224,7 +224,7 @@ export async function handleGoogleCallback(
   }
 
   // 3. User does not exist yet. Check if an active invitation exists for this email or token!
-  let inviteRawToken = opts.inviteToken;
+  const inviteRawToken = opts.inviteToken;
 
   if (!inviteRawToken) {
     // Look up pending invitation by email

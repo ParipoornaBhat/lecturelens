@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { type NextRequest, NextResponse } from "next/server";
+import { type NextRequest, NextResponse, connection } from "next/server";
 import {
   createGoogleAuthorizationURL,
   generateCodeVerifier,
@@ -9,6 +9,7 @@ import {
 import { env } from "@/lib/env";
 
 export async function GET(request: NextRequest) {
+  await connection();
   const client = getGoogleOAuthClient();
   if (!client) {
     const loginUrl = new URL("/login", env().APP_URL);

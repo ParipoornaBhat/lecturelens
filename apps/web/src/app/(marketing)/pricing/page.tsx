@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, Check, Sparkles } from "lucide-react";
@@ -68,7 +69,15 @@ const DEFAULT_PLANS = [
   },
 ];
 
-export default async function PricingPage() {
+export default function PricingPage() {
+  return (
+    <Suspense fallback={<div className="py-20 text-center text-sm text-muted-foreground">Loading pricing...</div>}>
+      <PricingContent />
+    </Suspense>
+  );
+}
+
+async function PricingContent() {
   let plans = await db.select().from(plansTable).where(eq(plansTable.isPublic, true)).orderBy(plansTable.priceInrPaise);
 
   if (plans.length === 0) {
