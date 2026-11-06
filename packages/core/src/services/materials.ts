@@ -1,4 +1,4 @@
-﻿import "server-only";
+import "server-only";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -12,6 +12,7 @@ import { env } from "../env";
 import { enqueue } from "../queue";
 import { audit } from "../audit";
 import { AppError } from "../errors";
+import { assertWithinLimits } from "./limits";
 import { sniff, storeFile } from "./files";
 import type { Lecture } from "./lectures";
 
@@ -54,6 +55,7 @@ export async function addBoardPhoto(user: AuthUser, lecture: Lecture, body: Buff
   const kind = sniff(body);
   if (kind !== "png" && kind !== "jpeg") throw new AppError("VALIDATION", "Board photos must be JPEG or PNG images.");
   if (body.byteLength > MAX_PHOTO_BYTES) throw new AppError("PAYLOAD_TOO_LARGE", "Photo is too large (max 15 MB).");
+  await assertWithinLimits(user.institutionId, "storage", body.byteLength);
   const size = imageSize(body) ?? { width: 1600, height: 1200 };
 
   const [{ n, maxPos }] = await db
@@ -104,6 +106,7 @@ export async function importRecording(user: AuthUser, lecture: Lecture, body: Bu
   assertEditable(lecture);
   if (["live", "paused"].includes(lecture.status)) throw new AppError("CONFLICT", "End the live lecture before importing a recording.");
   if (body.byteLength === 0) throw new AppError("VALIDATION", "The file is empty.");
+  await assertWithinLimits(user.institutionId, "ai_minutes", 1);
 
   const dir = await mkdtemp(path.join(os.tmpdir(), "ll-import-"));
   try {
@@ -119,6 +122,8 @@ export async function importRecording(user: AuthUser, lecture: Lecture, body: Bu
       })
       .filter((s) => s.file && s.endMs > s.startMs);
     if (!list.length) throw new AppError("VALIDATION", "No audio found in that file.");
+    const totalDurationSeconds = Math.ceil(list[list.length - 1].endMs / 1000);
+    await assertWithinLimits(user.institutionId, "ai_minutes", Math.ceil(totalDurationSeconds / 60));
     const files = new Set(await readdir(dir));
 
     const [{ maxSeq, maxEnd }] = await db

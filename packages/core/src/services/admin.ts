@@ -1,6 +1,9 @@
-﻿import "server-only";
+import "server-only";
 import { and, asc, count, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { db } from "@lecturelens/db";
+import { audit } from "../audit";
+import { AppError } from "../errors";
+import { assertWithinLimits } from "./limits";
 import {
   academicYears,
   aiGenerationRuns,
@@ -273,4 +276,46 @@ export async function listAudit(institutionId: string, f: { page?: number; pageS
 export async function getSettings(institutionId: string) {
   const rows = await db.select().from(systemSettings).where(eq(systemSettings.institutionId, institutionId));
   return Object.fromEntries(rows.map((r) => [r.key, r.value])) as Record<string, unknown>;
+}
+
+export async function createUserAdmin(
+  institutionId: string,
+  input: {
+    displayName: string;
+    email: string;
+    roleKey: string;
+    passwordHash: string;
+    title?: string | null;
+    rollNumber?: string | null;
+    departmentId?: string | null;
+  },
+  actorId?: string,
+) {
+  await assertWithinLimits(institutionId, "seats", 1);
+  const [role] = await db.select().from(roles).where(eq(roles.key, input.roleKey)).limit(1);
+  if (!role) throw new AppError("VALIDATION", "That role doesn't exist.");
+  return await db.transaction(async (tx) => {
+    const [nu] = await tx
+      .insert(users)
+      .values({ institutionId, email: input.email.toLowerCase().trim(), passwordHash: input.passwordHash })
+      .returning();
+    await tx.insert(userProfiles).values({
+      userId: nu.id,
+      displayName: input.displayName,
+      title: input.title ?? null,
+      rollNumber: input.rollNumber ?? null,
+      departmentId: input.departmentId ?? null,
+    });
+    await tx.insert(userRoles).values({ userId: nu.id, roleId: role.id });
+    if (actorId) {
+      await audit(
+        { institutionId, actorId, action: "user.create", entityType: "user", entityId: nu.id, metadata: { role: input.roleKey } },
+        tx,
+      );
+    }
+    return nu;
+  });
+}
+
+export const createUser = createUserAdmin;
 }

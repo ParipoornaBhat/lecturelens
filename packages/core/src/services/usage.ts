@@ -1,6 +1,6 @@
 import "server-only";
 import { and, eq, sql } from "drizzle-orm";
-import { db } from "@lecturelens/db";
+import { db, type Tx } from "@lecturelens/db";
 import { usageCounters } from "@lecturelens/db/schema";
 
 export interface UsageIncrements {
@@ -20,7 +20,7 @@ export interface UsageStats {
 /**
  * Increment monthly usage counters for an institution atomically.
  */
-export async function recordUsage(institutionId: string, inc: UsageIncrements): Promise<void> {
+export async function recordUsage(institutionId: string, inc: UsageIncrements, tx?: Tx): Promise<void> {
   if (!institutionId) return;
   const month = new Date().toISOString().slice(0, 7); // 'YYYY-MM'
   const aiRuns = Math.max(0, Math.round(inc.aiRuns ?? 0));
@@ -30,7 +30,7 @@ export async function recordUsage(institutionId: string, inc: UsageIncrements): 
 
   if (!aiRuns && !ocrPages && !audioSeconds && !storageBytes) return;
 
-  await db
+  await (tx ?? db)
     .insert(usageCounters)
     .values({
       institutionId,

@@ -14,9 +14,11 @@ import {
 import { audit } from "../audit";
 import { env } from "../env";
 import { acceptInvitation, getInvitationByToken } from "../services/invitations";
+import { assertWithinLimits } from "../services/limits";
 import { createSession } from "./session";
 
 export { generateCodeVerifier, generateState };
+export { safeNext } from "./redirect";
 
 export type GoogleUserInfo = {
   sub: string;
@@ -259,6 +261,7 @@ export async function handleGoogleCallback(
         .limit(1);
 
       if (inviteRow) {
+        await assertWithinLimits(inviteRow.invitation.institutionId, "seats", 1);
         const result = await db.transaction(async (tx) => {
           const [newUser] = await tx
             .insert(users)

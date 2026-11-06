@@ -1,9 +1,11 @@
-﻿import "server-only";
+import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db, type Tx } from "@lecturelens/db";
 import { fileAssets } from "@lecturelens/db/schema";
 import { storage } from "../storage";
+import { assertWithinLimits } from "./limits";
+import { recordUsage } from "./usage";
 
 type FileKind = (typeof fileAssets.$inferInsert)["kind"];
 
@@ -24,6 +26,7 @@ export async function storeFile(
   },
   tx?: Tx,
 ) {
+  await assertWithinLimits(input.institutionId, "storage", input.body.byteLength);
   const sha256 = createHash("sha256").update(input.body).digest("hex");
   const scope = input.lectureSessionId ? `lectures/${input.lectureSessionId}` : `institutions/${input.institutionId}`;
   const key = `${scope}/${input.kind}/${randomUUID()}.${input.extension.replace(/[^a-z0-9]/gi, "")}`;
@@ -42,6 +45,7 @@ export async function storeFile(
       uploadedById: input.uploadedById ?? null,
     })
     .returning();
+  await recordUsage(input.institutionId, { storageBytes: input.body.byteLength }, tx);
   return row;
 }
 

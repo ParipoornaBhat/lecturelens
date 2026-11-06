@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createHmac, randomUUID } from "node:crypto";
 import { db } from "@lecturelens/db";
 import { institutions, invoices, plans, subscriptions, usageCounters, users } from "@lecturelens/db/schema";
@@ -153,6 +153,19 @@ describe("Razorpay GST calculation & webhook signature", () => {
 
 describe("Razorpay webhook event handling & idempotency", () => {
   const secret = "rzp_webhook_secret_test";
+  const originalSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+
+  beforeAll(() => {
+    process.env.RAZORPAY_WEBHOOK_SECRET = secret;
+  });
+
+  afterAll(() => {
+    if (originalSecret !== undefined) {
+      process.env.RAZORPAY_WEBHOOK_SECRET = originalSecret;
+    } else {
+      delete process.env.RAZORPAY_WEBHOOK_SECRET;
+    }
+  });
 
   it("handles subscription.charged and updates institution, subscription and invoice", async () => {
     const instId = randomUUID();

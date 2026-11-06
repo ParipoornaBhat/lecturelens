@@ -6,6 +6,9 @@ import { institutions, roles, userProfiles, userRoles, users } from "@lecturelen
 import { hashPassword, passwordPolicy } from "../auth/password";
 import { audit } from "../audit";
 import { AppError } from "../errors";
+import { assertWithinLimits } from "./limits";
+
+export { acceptInvitation } from "./invitations";
 
 export type SelfServeSignupInput = {
   collegeName: string;
@@ -85,6 +88,7 @@ export async function selfServeSignup(input: SelfServeSignupInput, meta?: { ip?:
       .returning();
 
     // 2. Create admin user
+    await assertWithinLimits(institution.id, "seats", 1);
     const [user] = await tx
       .insert(users)
       .values({

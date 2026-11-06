@@ -22,6 +22,7 @@ import { audit } from "../audit";
 import { env } from "../env";
 import { AppError } from "../errors";
 import { emailLayout, queueEmail } from "./mail";
+import { assertWithinLimits } from "./limits";
 
 export type CreateInvitationInput = {
   institutionId: string;
@@ -71,6 +72,8 @@ export async function createInvitation(input: CreateInvitationInput, meta?: { ip
   if (!role) {
     throw new AppError("VALIDATION", `Invalid role: ${input.roleKey}`);
   }
+
+  await assertWithinLimits(input.institutionId, "seats", 1);
 
   const rawToken = randomBytes(32).toString("base64url");
   const tokenHash = hashToken(rawToken);
@@ -244,6 +247,7 @@ export async function acceptInvitation(
         .where(eq(userProfiles.userId, userId));
     } else {
       // Create user
+      await assertWithinLimits(invite.institution.id, "seats", 1);
       const passwordHash = opts.password ? await hashPassword(opts.password) : null;
       const [newUser] = await tx
         .insert(users)

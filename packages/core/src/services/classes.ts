@@ -22,6 +22,7 @@ import {
 } from "@lecturelens/db/schema";
 import { hashPassword } from "../auth/password";
 import { AppError, notFound } from "../errors";
+import { assertWithinLimits } from "./limits";
 
 export type ClassSummary = {
   id: string;
@@ -430,6 +431,25 @@ export async function addStudentsToClass(
 
   const report = { added: 0, existing: 0, skipped: [] as string[] };
   const addedUserIds: string[] = [];
+
+  const candidateEmails = Array.from(
+    new Set(
+      studentInputs
+        .map((s) => s.email?.trim().toLowerCase())
+        .filter((e): e is string => Boolean(e && e.includes("@"))),
+    ),
+  );
+  if (candidateEmails.length) {
+    const existingUsers = await db
+      .select({ email: sql<string>`lower(${users.email})` })
+      .from(users)
+      .where(inArray(sql`lower(${users.email})`, candidateEmails));
+    const existingSet = new Set(existingUsers.map((u) => u.email));
+    const newCount = candidateEmails.filter((e) => !existingSet.has(e)).length;
+    if (newCount > 0) {
+      await assertWithinLimits(institutionId, "seats", newCount);
+    }
+  }
 
   for (const item of studentInputs) {
     const email = item.email?.trim().toLowerCase();
@@ -871,6 +891,25 @@ export async function importUsersAndClasses(opts: {
     .limit(1);
 
   const tempPasswordHash = await hashPassword(randomBytes(16).toString("hex") + "Aa1!");
+
+  const candidateEmails = Array.from(
+    new Set(
+      body
+        .map((r) => r[iEmail]?.trim().toLowerCase())
+        .filter((e): e is string => Boolean(e && e.includes("@"))),
+    ),
+  );
+  if (candidateEmails.length) {
+    const existingUsers = await db
+      .select({ email: sql<string>`lower(${users.email})` })
+      .from(users)
+      .where(inArray(sql`lower(${users.email})`, candidateEmails));
+    const existingSet = new Set(existingUsers.map((u) => u.email));
+    const newCount = candidateEmails.filter((e) => !existingSet.has(e)).length;
+    if (newCount > 0) {
+      await assertWithinLimits(institutionId, "seats", newCount);
+    }
+  }
 
   for (const [idx, r] of body.entries()) {
     const rowNum = idx + (hasHeader ? 2 : 1);

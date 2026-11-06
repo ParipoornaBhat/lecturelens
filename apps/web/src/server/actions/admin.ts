@@ -28,6 +28,7 @@ import { isPermission, LOCKED_ADMIN_PERMISSIONS, type Permission, type RoleKey }
 import { audit } from "../audit";
 import { assertNotImpersonating, assertPermission, requireApiUser } from "../authz";
 import { AppError, type ActionResult } from "../errors";
+import { assertWithinLimits } from "@/lib/services/limits";
 
 type Form = FormData;
 const fields = (f: Form) => Object.fromEntries(f);
@@ -309,6 +310,7 @@ export async function createUserAction(_p: ActionResult | undefined, form: Form)
       if (i.departmentId) await assertInInstitution("department", i.departmentId, u.institutionId);
       const [role] = await db.select().from(roles).where(eq(roles.key, i.role));
       if (!role) return { ok: false, error: "That role doesn't exist." };
+      await assertWithinLimits(u.institutionId, "seats", 1);
       const passwordHash = await hashPassword(i.password);
       await db.transaction(async (tx) => {
         const [nu] = await tx.insert(users).values({ institutionId: u.institutionId, email: i.email, passwordHash }).returning();
@@ -547,6 +549,25 @@ export async function importListAction(_p: ActionResult<ImportReport> | undefine
 
     const deps = await db.select().from(departments).where(eq(departments.institutionId, user.institutionId));
     const tempHash = await hashPassword(crypto.randomUUID() + "Aa1");
+
+    const validEmails = Array.from(
+      new Set(
+        body
+          .map((r) => r[iEmail]?.trim().toLowerCase())
+          .filter((e): e is string => Boolean(e && z.email().safeParse(e).success)),
+      ),
+    );
+    const existingUsers = validEmails.length > 0
+      ? await db
+          .select({ email: sql<string>`lower(${users.email})` })
+          .from(users)
+          .where(inArray(sql`lower(${users.email})`, validEmails))
+      : [];
+    const existingSet = new Set(existingUsers.map((u) => u.email));
+    const newCount = validEmails.filter((e) => !existingSet.has(e)).length;
+    if (newCount > 0) {
+      await assertWithinLimits(user.institutionId, "seats", newCount);
+    }
 
     for (const [n, r] of body.entries()) {
       const name = r[iName]?.trim();

@@ -440,6 +440,7 @@ export interface ProviderCheckResult {
   provider: string;
   capability?: "text" | "vision" | "stt";
   keyPresent?: boolean;
+  activeOrder?: number | null;
   cooldownActive?: boolean;
   cooldownSeconds?: number;
   ok: boolean;
@@ -455,9 +456,12 @@ export async function testProvider(
   const p = providerName.toLowerCase();
   const preset = PRESETS[p];
   const apiKey = preset?.getApiKey() ?? "";
-  const keyPresent = Boolean(apiKey || p === "ollama" || p === "extractive" || p === "local-whisper");
+  const keyPresent = isProviderKeyPresent(p);
   const cooldownActive = isCoolingDown(p);
   const cooldownSeconds = cooldownActive ? Math.ceil(getCooldownRemaining(p) / 1000) : 0;
+  const activeChain = capability === "text" ? getTextChain() : capability === "vision" ? getVisionChain() : getSttChain();
+  const orderIdx = activeChain.indexOf(p);
+  const activeOrder = orderIdx !== -1 ? orderIdx + 1 : null;
 
   const runCheck = async (): Promise<ProviderCheckResult> => {
 
@@ -777,7 +781,51 @@ export async function testProvider(
     ...res,
     capability,
     keyPresent,
+    activeOrder,
     cooldownActive,
     cooldownSeconds,
   };
+}
+
+export interface ProviderStatusInfo {
+  provider: string;
+  name: string;
+  keyPresent: boolean;
+  activeOrder: {
+    text: number | null;
+    vision: number | null;
+    stt: number | null;
+  };
+  isCoolingDown: boolean;
+  cooldownRemaining: number;
+}
+
+export function getProviderStatuses(): ProviderStatusInfo[] {
+  const configuredText = getConfiguredTextChain();
+  const configuredVision = getConfiguredVisionChain();
+  const configuredStt = getConfiguredSttChain();
+  const activeText = getTextChain();
+  const activeVision = getVisionChain();
+  const activeStt = getSttChain();
+
+  const all = Array.from(new Set([...configuredText, ...configuredVision, ...configuredStt, "groq", "gemini", "openrouter"]));
+
+  return all.map((p) => {
+    const textIdx = activeText.indexOf(p);
+    const visionIdx = activeVision.indexOf(p);
+    const sttIdx = activeStt.indexOf(p);
+
+    return {
+      provider: p,
+      name: p,
+      keyPresent: isProviderKeyPresent(p),
+      activeOrder: {
+        text: textIdx !== -1 ? textIdx + 1 : null,
+        vision: visionIdx !== -1 ? visionIdx + 1 : null,
+        stt: sttIdx !== -1 ? sttIdx + 1 : null,
+      },
+      isCoolingDown: isCoolingDown(p),
+      cooldownRemaining: isCoolingDown(p) ? Math.round(getCooldownRemaining(p) / 1000) : 0,
+    };
+  });
 }
