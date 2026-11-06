@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { type NextRequest, NextResponse, connection } from "next/server";
+import { safeNext } from "@lecturelens/core/auth";
 import { handleGoogleCallback } from "@/lib/auth/oauth";
 import { loadRolesAndPermissions, setSessionCookie } from "@/lib/auth/session";
 import { env } from "@/lib/env";
@@ -49,11 +50,8 @@ export async function GET(request: NextRequest) {
 
   await setSessionCookie(result.session.token, result.session.expiresAt);
 
-  if (next && next.startsWith("/") && !next.startsWith("//")) {
-    return NextResponse.redirect(new URL(next, env().APP_URL));
-  }
-
   const { roleKeys, permissions } = await loadRolesAndPermissions(result.user.id);
-  const destination = homeFor(roleKeys, permissions);
+  const home = homeFor(roleKeys, permissions);
+  const destination = next ? safeNext(next, env().APP_URL, home) : home;
   return NextResponse.redirect(new URL(destination, env().APP_URL));
 }

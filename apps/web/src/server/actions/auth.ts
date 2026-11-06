@@ -3,6 +3,7 @@
 import { randomBytes } from "node:crypto";
 import { and, count, eq, gt, isNull, sql } from "drizzle-orm";
 import { redirect } from "next/navigation";
+import { safeNext } from "@lecturelens/core/auth";
 import { z } from "zod";
 import { db } from "@/db";
 import { loginAttempts, passwordResetTokens, userProfiles, users } from "@/db/schema";
@@ -37,10 +38,6 @@ const loginSchema = z.object({
   next: z.string().optional(),
 });
 
-/** Only allow same-site relative redirects after login. */
-function safeNext(next: string | undefined) {
-  return next && next.startsWith("/") && !next.startsWith("//") ? next : null;
-}
 
 export async function loginAction(_prev: ActionResult | undefined, form: FormData): Promise<ActionResult> {
   const parsed = loginSchema.safeParse(Object.fromEntries(form));
@@ -72,7 +69,8 @@ export async function loginAction(_prev: ActionResult | undefined, form: FormDat
   await audit({ institutionId: user.institutionId, actorId: user.id, action: "auth.login", entityType: "user", entityId: user.id, ip: meta.ip });
 
   const { roleKeys, permissions } = await loadRolesAndPermissions(user.id);
-  redirect(safeNext(parsed.data.next) ?? homeFor(roleKeys, permissions));
+  const home = homeFor(roleKeys, permissions);
+  redirect(parsed.data.next ? safeNext(parsed.data.next, env().APP_URL, home) : home);
 }
 
 export async function logoutAction() {

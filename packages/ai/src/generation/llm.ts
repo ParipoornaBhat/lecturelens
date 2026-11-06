@@ -74,7 +74,12 @@ export class AnthropicModel implements StructuredModel {
  * sentence before it, and some ignore `response_format`.
  */
 export function extractJson(content: string): unknown {
-  const text = content.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+  const text = content
+    .replace(/<think>[\s\S]*?(?:<\/think>|(?=\{|\[|```))/gi, "")
+    .replace(/<thought>[\s\S]*?(?:<\/thought>|(?=\{|\[|```))/gi, "")
+    .replace(/<reasoning>[\s\S]*?(?:<\/reasoning>|(?=\{|\[|```))/gi, "")
+    .replace(/^(?:thinking(?:\s+process)?|thought|reasoning):[\s\S]*?(?=\{|\[|```)/im, "")
+    .trim();
   try {
     return JSON.parse(text);
   } catch {

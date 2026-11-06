@@ -67,10 +67,20 @@ export function ProviderTest() {
                   <CheckCircle2 className="size-4 shrink-0 text-success" />
                 )}
                 <span className="font-medium">{c.name}</span>
-                <span className="ml-auto font-mono text-xs text-muted-foreground">
-                  {c.provider}
-                  {c.latencyMs != null ? ` · ${c.latencyMs} ms` : ""}
-                </span>
+                <div className="ml-auto flex items-center gap-2">
+                  <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                    Key: {c.keyPresent ? "Configured" : "None"}
+                  </span>
+                  {c.cooldownActive && (
+                    <span className="rounded bg-destructive/15 px-1.5 py-0.5 text-[10px] font-semibold text-destructive">
+                      Cooldown ({c.cooldownSeconds}s)
+                    </span>
+                  )}
+                  <span className="font-mono text-xs text-muted-foreground">
+                    {c.provider}
+                    {c.latencyMs != null ? ` · ${c.latencyMs} ms` : ""}
+                  </span>
+                </div>
               </div>
               <p className="mt-1 text-xs text-muted-foreground">{c.detail}</p>
             </li>

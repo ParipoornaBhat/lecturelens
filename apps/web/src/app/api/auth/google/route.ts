@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { type NextRequest, NextResponse, connection } from "next/server";
+import { safeNext } from "@lecturelens/core/auth";
 import {
   createGoogleAuthorizationURL,
   generateCodeVerifier,
@@ -38,8 +39,9 @@ export async function GET(request: NextRequest) {
   cookieStore.set("ll_oauth_state", state, cookieOpts);
   cookieStore.set("ll_oauth_verifier", codeVerifier, cookieOpts);
 
-  if (next && next.startsWith("/") && !next.startsWith("//")) {
-    cookieStore.set("ll_oauth_next", next, cookieOpts);
+  const validatedNext = next ? safeNext(next, env().APP_URL, "") : "";
+  if (validatedNext && validatedNext !== "/") {
+    cookieStore.set("ll_oauth_next", validatedNext, cookieOpts);
   } else {
     cookieStore.delete("ll_oauth_next");
   }

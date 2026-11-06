@@ -15,6 +15,8 @@ import {
 } from "./generation/llm";
 import { ExtractiveGenerators } from "./generation/extractive";
 
+export { extractJson } from "./generation/llm";
+
 /* ------------------------------------------------------------------------------------------------
  * In-memory cooldown per provider on 429 rate limit
  * ---------------------------------------------------------------------------------------------- */
@@ -93,14 +95,42 @@ export interface ProviderPreset {
   getApiKey: () => string;
 }
 
+export function getLegacyKeyFor(provider: string): string {
+  const p = provider.toLowerCase();
+  const llmProvider = (process.env.LLM_PROVIDER || "").toLowerCase();
+  const ocrProvider = (process.env.OCR_PROVIDER || "").toLowerCase();
+  const sttProvider = (process.env.SPEECH_TO_TEXT_PROVIDER || "").toLowerCase();
+
+  if (llmProvider === p && process.env.LLM_API_KEY) {
+    return process.env.LLM_API_KEY;
+  }
+  if (ocrProvider === p && process.env.OCR_API_KEY) {
+    return process.env.OCR_API_KEY;
+  }
+  if (sttProvider === p && process.env.SPEECH_TO_TEXT_API_KEY) {
+    return process.env.SPEECH_TO_TEXT_API_KEY;
+  }
+  return "";
+}
+
+export function isProviderKeyPresent(provider: string): boolean {
+  const p = provider.toLowerCase();
+  if (p === "extractive" || p === "local-whisper" || p === "mock" || p === "off" || p === "ollama") {
+    return true;
+  }
+  const preset = PRESETS[p];
+  if (!preset) return false;
+  return Boolean(preset.getApiKey());
+}
+
 export const PRESETS: Record<string, ProviderPreset> = {
   groq: {
     name: "groq",
     baseUrl: GROQ_BASE_URL,
-    defaultTextModels: ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"],
-    defaultVisionModels: ["llama-3.2-11b-vision-preview", "llama-3.2-90b-vision-preview"],
+    defaultTextModels: ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"],
+    defaultVisionModels: [],
     defaultSttModels: ["whisper-large-v3-turbo", "whisper-large-v3"],
-    getApiKey: () => process.env.GROQ_API_KEY || process.env.LLM_API_KEY || "",
+    getApiKey: () => process.env.GROQ_API_KEY || getLegacyKeyFor("groq"),
   },
   gemini: {
     name: "gemini",
@@ -108,7 +138,7 @@ export const PRESETS: Record<string, ProviderPreset> = {
     defaultTextModels: ["gemini-2.5-flash", "gemini-2.0-flash"],
     defaultVisionModels: ["gemini-2.5-flash", "gemini-2.0-flash"],
     defaultSttModels: [],
-    getApiKey: () => process.env.GEMINI_API_KEY || process.env.LLM_API_KEY || "",
+    getApiKey: () => process.env.GEMINI_API_KEY || getLegacyKeyFor("gemini"),
   },
   openrouter: {
     name: "openrouter",
@@ -116,7 +146,7 @@ export const PRESETS: Record<string, ProviderPreset> = {
     defaultTextModels: OPENROUTER_FREE_TEXT_MODELS,
     defaultVisionModels: OPENROUTER_FREE_VISION_MODELS,
     defaultSttModels: [],
-    getApiKey: () => process.env.OPENROUTER_API_KEY || process.env.LLM_API_KEY || "",
+    getApiKey: () => process.env.OPENROUTER_API_KEY || getLegacyKeyFor("openrouter"),
   },
   ollama: {
     name: "ollama",
@@ -132,7 +162,7 @@ export const PRESETS: Record<string, ProviderPreset> = {
     defaultTextModels: ["gpt-4o-mini"],
     defaultVisionModels: ["gpt-4o-mini"],
     defaultSttModels: ["whisper-1"],
-    getApiKey: () => process.env.OPENAI_COMPATIBLE_API_KEY || process.env.LLM_API_KEY || "",
+    getApiKey: () => process.env.OPENAI_COMPATIBLE_API_KEY || getLegacyKeyFor("openai-compatible"),
   },
   extractive: {
     name: "extractive",
@@ -140,7 +170,7 @@ export const PRESETS: Record<string, ProviderPreset> = {
     defaultTextModels: ["offline-extractive"],
     defaultVisionModels: [],
     defaultSttModels: [],
-    getApiKey: () => "",
+    getApiKey: () => "extractive",
   },
   "local-whisper": {
     name: "local-whisper",
@@ -148,11 +178,11 @@ export const PRESETS: Record<string, ProviderPreset> = {
     defaultTextModels: [],
     defaultVisionModels: [],
     defaultSttModels: [process.env.WHISPER_MODEL || "onnx-community/whisper-base"],
-    getApiKey: () => "",
+    getApiKey: () => "local-whisper",
   },
 };
 
-export function getTextChain(): string[] {
+export function getConfiguredTextChain(): string[] {
   if (process.env.AI_TEXT_CHAIN) {
     return process.env.AI_TEXT_CHAIN.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
   }
@@ -162,7 +192,11 @@ export function getTextChain(): string[] {
   return ["groq", "gemini", "openrouter", "extractive"];
 }
 
-export function getVisionChain(): string[] {
+export function getTextChain(): string[] {
+  return getConfiguredTextChain().filter((p) => isProviderKeyPresent(p));
+}
+
+export function getConfiguredVisionChain(): string[] {
   if (process.env.AI_VISION_CHAIN) {
     return process.env.AI_VISION_CHAIN.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
   }
@@ -172,7 +206,15 @@ export function getVisionChain(): string[] {
   return ["gemini", "openrouter"];
 }
 
-export function getSttChain(): string[] {
+export function getVisionChain(): string[] {
+  return getConfiguredVisionChain().filter((p) => {
+    if (p === "mock" || p === "off") return true;
+    if (getProviderVisionModels(p).length === 0) return false;
+    return isProviderKeyPresent(p);
+  });
+}
+
+export function getConfiguredSttChain(): string[] {
   if (process.env.AI_STT_CHAIN) {
     return process.env.AI_STT_CHAIN.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
   }
@@ -180,6 +222,10 @@ export function getSttChain(): string[] {
     return [process.env.SPEECH_TO_TEXT_PROVIDER.toLowerCase(), "local-whisper"];
   }
   return ["groq", "local-whisper"];
+}
+
+export function getSttChain(): string[] {
+  return getConfiguredSttChain().filter((p) => isProviderKeyPresent(p));
 }
 
 export function getProviderTextModels(provider: string): string[] {
@@ -392,6 +438,10 @@ export class ChainedStructuredModel implements StructuredModel {
 export interface ProviderCheckResult {
   name: string;
   provider: string;
+  capability?: "text" | "vision" | "stt";
+  keyPresent?: boolean;
+  cooldownActive?: boolean;
+  cooldownSeconds?: number;
   ok: boolean;
   mock: boolean;
   detail: string;
@@ -403,6 +453,13 @@ export async function testProvider(
   providerName: string,
 ): Promise<ProviderCheckResult> {
   const p = providerName.toLowerCase();
+  const preset = PRESETS[p];
+  const apiKey = preset?.getApiKey() ?? "";
+  const keyPresent = Boolean(apiKey || p === "ollama" || p === "extractive" || p === "local-whisper");
+  const cooldownActive = isCoolingDown(p);
+  const cooldownSeconds = cooldownActive ? Math.ceil(getCooldownRemaining(p) / 1000) : 0;
+
+  const runCheck = async (): Promise<ProviderCheckResult> => {
 
   if (capability === "text") {
     if (p === "extractive") {
@@ -712,5 +769,15 @@ export async function testProvider(
     }
   }
 
-  return { name: `${capability}: ${p}`, provider: p, ok: false, mock: false, detail: "Unsupported check" };
+    return { name: `${capability}: ${p}`, provider: p, ok: false, mock: false, detail: "Unsupported check" };
+  };
+
+  const res = await runCheck();
+  return {
+    ...res,
+    capability,
+    keyPresent,
+    cooldownActive,
+    cooldownSeconds,
+  };
 }
