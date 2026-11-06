@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { CalendarPlus, ExternalLink, Loader2, PauseCircle, PlayCircle, ShieldCheck, UserCheck } from "lucide-react";
+import { CalendarPlus, Loader2, PauseCircle, PlayCircle, ShieldCheck, UserCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -139,7 +139,7 @@ export function ChangePlanDialog({
 
   const handleChangePlan = () => {
     startTransition(async () => {
-      const res = await updatePlanAction(institutionId, selectedPlan as any);
+      const res = await updatePlanAction(institutionId, selectedPlan as "free" | "pro" | "campus");
       if (res.ok) {
         toast.success(res.message);
         setOpen(false);
@@ -202,7 +202,7 @@ export function TenantStatusControl({
 }) {
   const [isPending, startTransition] = useTransition();
 
-  const handleToggle = (targetStatus: any) => {
+  const handleToggle = (targetStatus: "active" | "suspended") => {
     startTransition(async () => {
       const res = await updateStatusAction(institutionId, targetStatus);
       if (res.ok) {

@@ -475,7 +475,7 @@ export async function inviteUserAction(_p: ActionResult | undefined, form: Form)
 
       // Try Agent C's createInvitation service if available
       try {
-        const invService: any = await import("@lecturelens/core/services/invitations" as any);
+        const invService = await import("@lecturelens/core/services/invitations");
         if (typeof invService.createInvitation === "function") {
           await invService.createInvitation({
             institutionId: user.institutionId,

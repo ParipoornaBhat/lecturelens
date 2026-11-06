@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Building2, Mail, MapPin, MessageSquare, Phone } from "lucide-react";
+import { Mail, MapPin, MessageSquare, Phone } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { ContactForm } from "./contact-form";
 

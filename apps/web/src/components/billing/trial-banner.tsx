@@ -1,4 +1,4 @@
-import { AlertTriangle, Clock, Sparkles } from "lucide-react";
+import { AlertTriangle, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "cn";

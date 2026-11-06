@@ -30,8 +30,6 @@ export function OnboardingChecklist({
 
   if (isAllDone) return null;
 
-  const nextItem = items.find((i) => !i.done);
-
   return (
     <Card className={cn("p-5 border-indigo-500/20 bg-indigo-50/40 dark:bg-indigo-950/20", className)}>
       <div className="flex flex-wrap items-center justify-between gap-4">

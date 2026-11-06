@@ -14,7 +14,7 @@ export function PwaRegister() {
     ) {
       navigator.serviceWorker
         .register("/sw.js")
-        .then((reg) => {
+        .then(() => {
           // Service worker registered
         })
         .catch(() => {

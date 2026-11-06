@@ -1,8 +1,8 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { Building2, CreditCard, IndianRupee, Layers, Mail, Settings, Users } from "lucide-react";
+import { Building2, IndianRupee, Mail, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -120,7 +120,7 @@ async function PlatformDashboard() {
                             </Badge>
                           </TableCell>
                           <TableCell>
-                            <Badge variant={statusVariant as any} className="capitalize text-[11px]">
+                            <Badge variant={statusVariant as "default" | "secondary" | "destructive" | "outline"} className="capitalize text-[11px]">
                               {t.status}
                             </Badge>
                           </TableCell>

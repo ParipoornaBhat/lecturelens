@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Check, Sparkles } from "lucide-react";
+import { Check, Sparkles } from "lucide-react";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { plans as plansTable } from "@/db/schema";

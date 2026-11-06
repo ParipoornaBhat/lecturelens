@@ -39,7 +39,7 @@ The database migration introduces comprehensive multi-tenancy and SaaS construct
 - **Tenant Scoping**: All institutional data is strictly partitioned by `institution_id`.
 - **Class Groups (`class_groups`)**: Academic divisions with section, semester number, academic year, and branch associations.
 - **Class Enrollments & Course Sync (`class_enrollments`, `class_course_offerings`)**: Automatic bi-directional synchronization between class rosters and course offering enrollments.
-- **SaaS Plans & Subscriptions (`plans`, `subscriptions`, `invoices`, `tenant_usage`)**: Tiered licensing (Starter, Campus, Enterprise) with seat quotas, audio minutes tracking, and storage limits.
+- **SaaS Plans & Subscriptions (`plans`, `subscriptions`, `invoices`, `tenant_usage`)**: Tiered licensing (`free`, `pro`, `campus` — Free Trial, Department Pro, Campus Enterprise) with seat quotas, audio minutes tracking, and storage limits.
 - **Invitations (`invitations`)**: Secure token-based staff, teacher, and student onboarding.
 - **AI Usage Tracking (`ai_usage_records`)**: Per-tenant, per-provider token and audio-second auditing.
 - **Review Gate & Approvals (`lectures.review_state`, `lecture_approvals`)**: Strict audit workflow preventing draft lectures, unreviewed OCR, and flagged quizzes from being delivered to students.
@@ -86,7 +86,7 @@ The database migration introduces comprehensive multi-tenancy and SaaS construct
 
 ### D. Billing, Usage Limits & Platform Console
 - **Subscription Engine**:
-  - Tiered plans: Starter (free trial), Campus (₹24,999/mo), Enterprise (Custom).
+  - Tiered plans: Free Trial (`free`), Department Pro (`pro`, ₹4,999/mo), Campus Enterprise (`campus`, ₹19,999/mo).
   - Razorpay subscription integration with checkout modals and webhook verification (`subscription.activated`, `payment.captured`, etc.).
   - Itemized 18% GST (CGST 9% + SGST 9%) calculations with Indian Rupee formatting.
   - Server-side PDF invoice generation using `jspdf`.

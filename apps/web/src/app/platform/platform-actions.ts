@@ -20,8 +20,8 @@ export async function extendTrialAction(institutionId: string, days: number): Pr
     revalidatePath("/platform");
     revalidatePath(`/platform/tenants/${institutionId}`);
     return { ok: true, message: `Trial extended by ${days} days.` };
-  } catch (err: any) {
-    return { ok: false, error: err?.message || "Failed to extend trial." };
+  } catch (err) {
+    return { ok: false, error: (err as Error)?.message || "Failed to extend trial." };
   }
 }
 
@@ -37,8 +37,8 @@ export async function updatePlanAction(
     revalidatePath("/platform");
     revalidatePath(`/platform/tenants/${institutionId}`);
     return { ok: true, message: `Plan updated to ${planKey}.` };
-  } catch (err: any) {
-    return { ok: false, error: err?.message || "Failed to update plan." };
+  } catch (err) {
+    return { ok: false, error: (err as Error)?.message || "Failed to update plan." };
   }
 }
 
@@ -54,8 +54,8 @@ export async function updateStatusAction(
     revalidatePath("/platform");
     revalidatePath(`/platform/tenants/${institutionId}`);
     return { ok: true, message: `Tenant status set to ${status}.` };
-  } catch (err: any) {
-    return { ok: false, error: err?.message || "Failed to update status." };
+  } catch (err) {
+    return { ok: false, error: (err as Error)?.message || "Failed to update status." };
   }
 }
 
@@ -67,8 +67,8 @@ export async function impersonateAdminAction(targetUserId: string): Promise<Acti
 
     const result = await startPlatformTenantImpersonation(targetUserId);
     redirectUrl = result.redirectUrl;
-  } catch (err: any) {
-    return { ok: false, error: err?.message || "Failed to start impersonation." };
+  } catch (err) {
+    return { ok: false, error: (err as Error)?.message || "Failed to start impersonation." };
   }
 
   redirect(redirectUrl);

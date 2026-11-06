@@ -1,8 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
-import { Building2, GraduationCap, Users } from "lucide-react";
+import { Building2 } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { getInvitationByToken } from "@/lib/services/invitations";
 import { InviteForm } from "./invite-form";

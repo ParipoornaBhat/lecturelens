@@ -3,7 +3,6 @@ import {
   BookOpen,
   CalendarClock,
   Camera,
-  CheckCircle2,
   Clock3,
   FileAudio,
   FileCheck2,
@@ -14,14 +13,13 @@ import {
   Presentation,
   Radio,
   Sparkles,
-  Upload,
 } from "lucide-react";
 import { cn } from "cn";
 import Link from "next/link";
 import { Suspense } from "react";
 import { EmptyState, PageHeader, PageSkeleton, SectionCard, StatCard } from "@/components/layout/page";
 import { LectureStatusBadge } from "@/components/status-badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { formatDateTime, formatDuration } from "@/lib/format";
 import { requirePagePermission } from "@/server/authz";
 import { listTeachingOfferings } from "@/server/services/courses";

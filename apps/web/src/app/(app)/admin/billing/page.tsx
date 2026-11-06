@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { Check, Clock, CreditCard, HardDrive, Info, Mic, ShieldAlert, Sparkles, Users } from "lucide-react";
+import { Check, Clock, HardDrive, Mic, ShieldAlert, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
@@ -54,7 +54,7 @@ async function BillingDashboard() {
             <div>
               <div className="flex items-center gap-2.5">
                 <CardTitle className="text-xl font-bold">{plan.name}</CardTitle>
-                <Badge variant={statusTone as any} className="capitalize">
+                <Badge variant={statusTone as "default" | "secondary" | "destructive" | "outline"} className="capitalize">
                   {institution.status === "trial" ? "Free Trial" : institution.status}
                 </Badge>
               </div>

@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { Building2, LogOut } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { getCurrentUser } from "@/lib/auth/session";
 import { logoutAction } from "@/server/actions/auth";

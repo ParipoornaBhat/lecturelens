@@ -6,19 +6,12 @@ import { z } from "zod";
 import { db } from "@/db";
 import {
   academicYears,
-  classGroupMembers,
   classGroupOfferings,
   classGroups,
-  courseEnrollments,
-  courseFaculty,
   courseOfferings,
   courses,
   departments,
-  institutions,
   semesters,
-  userProfiles,
-  userRoles,
-  users,
 } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth/session";
 import { audit } from "@/lib/audit";

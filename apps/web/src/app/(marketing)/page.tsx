@@ -11,18 +11,13 @@ import {
   FileCheck2,
   FileText,
   GraduationCap,
-  HelpCircle,
   Languages,
-  Layers,
   ListChecks,
   Lock,
   Mic,
   PenTool,
-  Presentation,
-  ShieldAlert,
   ShieldCheck,
   Sparkles,
-  Users2,
 } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { brand } from "@/lib/brand";

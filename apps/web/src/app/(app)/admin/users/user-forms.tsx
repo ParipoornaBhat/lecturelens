@@ -8,7 +8,6 @@ import {
   Mail,
   MoreHorizontal,
   PenLine,
-  Send,
   ShieldCheck,
   Trash2,
   UserCheck,

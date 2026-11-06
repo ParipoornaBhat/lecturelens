@@ -53,20 +53,20 @@ export async function updateBillingDetailsAction(
 
     revalidatePath("/admin/billing");
     return { ok: true, message: "Billing and GST details updated successfully." };
-  } catch (err: any) {
-    return { ok: false, error: err?.message || "Failed to update billing details." };
+  } catch (err) {
+    return { ok: false, error: (err as Error)?.message || "Failed to update billing details." };
   }
 }
 
-export async function startCheckoutAction(planKey: string): Promise<ActionResult<any>> {
+export async function startCheckoutAction(planKey: string): Promise<ActionResult<{ subscriptionId: string; [key: string]: unknown }>> {
   try {
     const user = await requirePagePermission("billing.manage");
     assertNotImpersonating(user);
 
     const checkout = await createSubscriptionCheckout(user.institutionId, planKey);
-    return { ok: true, data: checkout };
-  } catch (err: any) {
-    return { ok: false, error: err?.message || "Failed to initiate checkout." };
+    return { ok: true, data: checkout as { subscriptionId: string; [key: string]: unknown } };
+  } catch (err) {
+    return { ok: false, error: (err as Error)?.message || "Failed to initiate checkout." };
   }
 }
 
@@ -114,12 +114,12 @@ export async function simulatePaymentAction(subscriptionId: string, planKey: str
     const crypto = await import("node:crypto");
     const signature = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
 
-    await handleRazorpayWebhook(event as any, rawBody, signature);
+    await handleRazorpayWebhook(event as Parameters<typeof handleRazorpayWebhook>[0], rawBody, signature);
 
     revalidatePath("/admin/billing");
     return { ok: true, message: "Subscription activated successfully!" };
-  } catch (err: any) {
-    return { ok: false, error: err?.message || "Payment simulation failed." };
+  } catch (err) {
+    return { ok: false, error: (err as Error)?.message || "Payment simulation failed." };
   }
 }
 
@@ -131,8 +131,8 @@ export async function cancelSubscriptionAction(): Promise<ActionResult> {
     await cancelSubscription(user.institutionId);
     revalidatePath("/admin/billing");
     return { ok: true, message: "Subscription will cancel at the end of the billing period." };
-  } catch (err: any) {
-    return { ok: false, error: err?.message || "Failed to cancel subscription." };
+  } catch (err) {
+    return { ok: false, error: (err as Error)?.message || "Failed to cancel subscription." };
   }
 }
 
@@ -144,7 +144,7 @@ export async function resumeSubscriptionAction(): Promise<ActionResult> {
     await resumeSubscription(user.institutionId);
     revalidatePath("/admin/billing");
     return { ok: true, message: "Subscription renewed successfully." };
-  } catch (err: any) {
-    return { ok: false, error: err?.message || "Failed to resume subscription." };
+  } catch (err) {
+    return { ok: false, error: (err as Error)?.message || "Failed to resume subscription." };
   }
 }

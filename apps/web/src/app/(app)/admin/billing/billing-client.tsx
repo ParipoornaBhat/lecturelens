@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Check, Download, ExternalLink, HelpCircle, Loader2, ShieldCheck, Sparkles } from "lucide-react";
+import { Check, Download, Loader2, ShieldCheck, Sparkles } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -36,7 +36,7 @@ export function PlanCheckoutButton({
 }) {
   const [open, setOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
-  const [checkoutData, setCheckoutData] = useState<any>(null);
+  const [checkoutData, setCheckoutData] = useState<{ subscriptionId: string; [key: string]: unknown } | null>(null);
 
   const baseInr = (priceInrPaise / 100).toLocaleString("en-IN");
   const gstInr = Math.round((priceInrPaise * 0.18) / 100).toLocaleString("en-IN");
@@ -49,7 +49,7 @@ export function PlanCheckoutButton({
         toast.error(res.error || "Failed to start checkout");
         return;
       }
-      setCheckoutData(res.data);
+      setCheckoutData(res.data ?? null);
       setOpen(true);
     });
   };

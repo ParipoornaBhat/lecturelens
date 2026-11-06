@@ -71,6 +71,11 @@ export function ProviderTest() {
                   <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                     Key: {c.keyPresent ? "Configured" : "None"}
                   </span>
+                  {c.activeOrder != null && (
+                    <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                      Order: #{c.activeOrder}
+                    </span>
+                  )}
                   {c.cooldownActive && (
                     <span className="rounded bg-destructive/15 px-1.5 py-0.5 text-[10px] font-semibold text-destructive">
                       Cooldown ({c.cooldownSeconds}s)

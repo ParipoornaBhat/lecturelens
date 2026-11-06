@@ -26,8 +26,8 @@ export async function GET(
         "Cache-Control": "private, max-age=3600",
       },
     });
-  } catch (err: any) {
-    if (err?.code === "UNAUTHENTICATED") {
+  } catch (err: unknown) {
+    if ((err as { code?: string })?.code === "UNAUTHENTICATED") {
       return new NextResponse("Unauthorized", { status: 401 });
     }
     return new NextResponse("Error generating invoice PDF", { status: 500 });

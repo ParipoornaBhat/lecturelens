@@ -1,4 +1,4 @@
-import { BookOpen, ChevronRight, GraduationCap, Layers, UserCheck, Users } from "lucide-react";
+import { BookOpen, ChevronRight, Layers, UserCheck, Users } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
 import { EmptyState, PageHeader, PageSkeleton, SectionCard } from "@/components/layout/page";

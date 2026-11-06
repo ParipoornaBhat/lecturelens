@@ -8,8 +8,6 @@ import {
   Building,
   Calendar,
   CheckCircle2,
-  FileSpreadsheet,
-  GraduationCap,
   Loader2,
   Plus,
   Sparkles,
@@ -209,7 +207,6 @@ export function OnboardingWizard({ initial }: { initial: OnboardingInitialData }
           {stepsList.map((s) => {
             const isDone = s.num < step;
             const isCurrent = s.num === step;
-            const Icon = s.icon;
             return (
               <li
                 key={s.num}

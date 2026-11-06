@@ -9,6 +9,7 @@ import {
   getVisionChain,
   getSttChain,
   getActiveCooldowns,
+  getProviderStatuses,
   getProviderTextModels,
   getProviderVisionModels,
   getProviderSttModels,
@@ -33,6 +34,7 @@ async function Settings() {
   const visionChain = getVisionChain();
   const sttChain = getSttChain();
   const cooldowns = getActiveCooldowns();
+  const providerStatuses = getProviderStatuses();
 
   return (
     <>
@@ -134,6 +136,41 @@ async function Settings() {
                       </div>
                     );
                   })}
+                </div>
+              </div>
+
+              <div className="rounded-lg border p-3.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-semibold">Provider Key Hygiene & Active Order</span>
+                  <span className="font-mono text-xs text-muted-foreground">Security & Fallbacks</span>
+                </div>
+                <div className="mt-3 divide-y divide-border text-xs">
+                  {providerStatuses.map((ps) => (
+                    <div key={ps.provider} className="flex items-center justify-between py-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-foreground">{ps.provider}</span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                            ps.keyPresent ? "bg-success/15 text-success" : "bg-warning/15 text-warning-foreground"
+                          }`}
+                        >
+                          Key: {ps.keyPresent ? "Yes" : "No"}
+                        </span>
+                        {ps.isCoolingDown && (
+                          <span className="rounded bg-destructive/15 px-1.5 py-0.5 text-[10px] font-semibold text-destructive">
+                            Cooldown: {ps.cooldownRemaining}s
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 text-muted-foreground">
+                        <span>Text: {ps.activeOrder.text ? `#${ps.activeOrder.text}` : "Inactive"}</span>
+                        <span>·</span>
+                        <span>Vision: {ps.activeOrder.vision ? `#${ps.activeOrder.vision}` : "Inactive"}</span>
+                        <span>·</span>
+                        <span>STT: {ps.activeOrder.stt ? `#${ps.activeOrder.stt}` : "Inactive"}</span>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>

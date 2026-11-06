@@ -24,6 +24,18 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  {
+    files: ["apps/**", "packages/**"],
+    rules: {
+      "@typescript-eslint/no-explicit-any": "error",
+    },
+  },
+  {
+    files: ["tests/**"],
+    rules: {
+      "@typescript-eslint/no-explicit-any": "warn",
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

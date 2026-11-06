@@ -5,8 +5,6 @@ import {
   GraduationCap,
   ListChecks,
   NotebookText,
-  Sparkles,
-  Trophy,
 } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";

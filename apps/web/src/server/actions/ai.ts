@@ -9,6 +9,7 @@ import {
   getSttChain,
   testProvider,
   getActiveCooldowns,
+  getProviderStatuses,
   type ProviderCheckResult,
 } from "@lecturelens/ai/chain";
 import {
@@ -118,6 +119,7 @@ export async function getAiChainsAction() {
     visionChain: getVisionChain(),
     sttChain: getSttChain(),
     cooldowns: getActiveCooldowns(),
+    providers: getProviderStatuses(),
   };
 }
 
