@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+  <rect width="192" height="192" rx="40" fill="#4f46e5"/>
+  <!-- LectureLens academic emblem -->
+  <circle cx="96" cy="96" r="48" fill="none" stroke="#ffffff" stroke-width="12" opacity="0.95"/>
+  <circle cx="96" cy="96" r="24" fill="#ffffff"/>
+  <path d="M96 36 L108 58 L84 58 Z" fill="#ffffff"/>
+  <path d="M96 156 L84 134 L108 134 Z" fill="#ffffff"/>
+</svg>

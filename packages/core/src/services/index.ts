@@ -1,4 +1,4 @@
-﻿export * as adminService from "./admin";
+export * as adminService from "./admin";
 export * as analyticsService from "./analytics";
 export * as boardService from "./board";
 export * as coursesService from "./courses";
@@ -16,6 +16,8 @@ export * as slidesService from "./slides";
 export * as sourcesService from "./sources";
 export * as timelineService from "./timeline";
 export * as transcriptService from "./transcript";
+export * as usageService from "./usage";
 
 export * from "./files";
 export * from "./mail";
+export * from "./usage";

@@ -26,6 +26,12 @@ export function navFor(roles: string[], permissions: Permission[]): NavSection[]
       ],
     });
   }
+  if (roles.includes("hod") || permissions.includes("lectures.approve" as Permission)) {
+    sections.push({
+      title: "Approvals",
+      items: [{ href: "/hod/approvals", label: "Review queue", icon: "shield-check" }],
+    });
+  }
   if (permissions.includes("reports.view") || permissions.includes("analytics.course")) {
     sections.push({ title: "Insights", items: [{ href: "/reports", label: "Reports", icon: "file-bar-chart" }] });
   }
