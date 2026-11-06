@@ -1,0 +1,120 @@
+import { z } from "zod";
+
+/**
+ * Server environment, validated once on first access. Import only from server code.
+ * Secrets in here must never be passed to Client Components.
+ */
+const schema = z
+  .object({
+    NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+    APP_NAME: z.string().default("LectureLens"),
+    APP_URL: z.url().default("http://localhost:3000"),
+    DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
+    AUTH_SECRET: z.string().min(32, "AUTH_SECRET must be at least 32 characters"),
+    SESSION_TTL_DAYS: z.coerce.number().int().positive().default(14),
+
+    STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
+    LOCAL_STORAGE_DIR: z.string().default("./storage"),
+    OBJECT_STORAGE_ENDPOINT: z.string().optional(),
+    OBJECT_STORAGE_REGION: z.string().default("us-east-1"),
+    OBJECT_STORAGE_BUCKET: z.string().optional(),
+    OBJECT_STORAGE_ACCESS_KEY: z.string().optional(),
+    OBJECT_STORAGE_SECRET_KEY: z.string().optional(),
+    OBJECT_STORAGE_FORCE_PATH_STYLE: z.stringbool().default(true),
+
+    QUEUE_DRIVER: z.enum(["postgres", "bullmq"]).default("postgres"),
+    REDIS_URL: z.string().optional(),
+
+    /** local-whisper = offline Whisper on this machine (no API key); openai-compatible = hosted Whisper API. */
+    SPEECH_TO_TEXT_PROVIDER: z.enum(["mock", "openai-compatible", "local-whisper"]).default("mock"),
+    /** Hugging Face ONNX Whisper model for local-whisper (base = fast on CPU; small = more accurate). */
+    WHISPER_MODEL: z.string().default("onnx-community/whisper-base"),
+    WHISPER_CACHE_DIR: z.string().optional(),
+    SPEECH_TO_TEXT_API_KEY: z.string().optional(),
+    SPEECH_TO_TEXT_BASE_URL: z.string().default("https://api.openai.com/v1"),
+    SPEECH_TO_TEXT_MODEL: z.string().default("whisper-1"),
+    SPEECH_TO_TEXT_LANGUAGE: z.string().optional(),
+
+    OCR_PROVIDER: z.enum(["mock", "openai-compatible"]).default("mock"),
+    OCR_API_KEY: z.string().optional(),
+
+    /** "mock" = offline extractive generator built only from the captured lecture (clearly labelled). */
+    LLM_PROVIDER: z.enum(["mock", "openai-compatible", "anthropic", "ollama"]).default("mock"),
+    /** Local LLM via Ollama (no API key needed). */
+    OLLAMA_BASE_URL: z.string().default("http://localhost:11434"),
+    /** Minimum context window; grows per request when a long lecture needs more. */
+    OLLAMA_NUM_CTX: z.coerce.number().int().min(2048).max(131072).default(4096),
+    LLM_API_KEY: z.string().optional(),
+    LLM_MODEL: z.string().optional(),
+    LLM_BASE_URL: z.string().default("https://api.openai.com/v1"),
+
+    /** Email delivery: log (store only, dev) | smtp | resend */
+    MAIL_PROVIDER: z.enum(["log", "smtp", "resend"]).default("log"),
+    MAIL_FROM: z.string().default("LectureLens <no-reply@lecturelens.local>"),
+    SMTP_URL: z.string().optional(),
+    RESEND_API_KEY: z.string().optional(),
+    /** Lifetime of the personal no-login lecture links emailed to students. */
+    STUDENT_LINK_TTL_DAYS: z.coerce.number().int().positive().default(180),
+
+    EMBEDDING_PROVIDER: z.enum(["none", "mock", "openai-compatible"]).default("none"),
+    EMBEDDING_API_KEY: z.string().optional(),
+
+    /** Capture limits */
+    MAX_AUDIO_CHUNK_BYTES: z.coerce.number().int().positive().default(8 * 1024 * 1024),
+    MAX_DECK_BYTES: z.coerce.number().int().positive().default(60 * 1024 * 1024),
+    MAX_SNAPSHOT_BYTES: z.coerce.number().int().positive().default(6 * 1024 * 1024),
+    MAX_LECTURE_MINUTES: z.coerce.number().int().positive().default(180),
+    MAX_BOARD_PAGES: z.coerce.number().int().positive().default(30),
+  })
+  .superRefine((env, ctx) => {
+    if (env.STORAGE_DRIVER === "s3") {
+      for (const key of ["OBJECT_STORAGE_BUCKET", "OBJECT_STORAGE_ACCESS_KEY", "OBJECT_STORAGE_SECRET_KEY"] as const) {
+        if (!env[key]) ctx.addIssue({ code: "custom", path: [key], message: `${key} is required when STORAGE_DRIVER=s3` });
+      }
+    }
+    if (env.QUEUE_DRIVER === "bullmq" && !env.REDIS_URL) {
+      ctx.addIssue({ code: "custom", path: ["REDIS_URL"], message: "REDIS_URL is required when QUEUE_DRIVER=bullmq" });
+    }
+    if (env.LLM_PROVIDER !== "mock" && env.LLM_PROVIDER !== "ollama" && !env.LLM_API_KEY) {
+      ctx.addIssue({ code: "custom", path: ["LLM_API_KEY"], message: "LLM_API_KEY is required for a non-mock LLM provider" });
+    }
+    if (env.MAIL_PROVIDER === "smtp" && !env.SMTP_URL) ctx.addIssue({ code: "custom", path: ["SMTP_URL"], message: "SMTP_URL is required when MAIL_PROVIDER=smtp" });
+    if (env.MAIL_PROVIDER === "resend" && !env.RESEND_API_KEY) ctx.addIssue({ code: "custom", path: ["RESEND_API_KEY"], message: "RESEND_API_KEY is required when MAIL_PROVIDER=resend" });
+    if (env.SPEECH_TO_TEXT_PROVIDER === "openai-compatible" && !env.SPEECH_TO_TEXT_API_KEY) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["SPEECH_TO_TEXT_API_KEY"],
+        message: "SPEECH_TO_TEXT_API_KEY is required for a non-mock speech-to-text provider",
+      });
+    }
+    if (env.NODE_ENV === "production") {
+      for (const [key, value] of [
+        ["SPEECH_TO_TEXT_PROVIDER", env.SPEECH_TO_TEXT_PROVIDER],
+        ["LLM_PROVIDER", env.LLM_PROVIDER],
+        ["OCR_PROVIDER", env.OCR_PROVIDER],
+      ] as const) {
+        if (value === "mock" && process.env.ALLOW_MOCK_PROVIDERS_IN_PRODUCTION !== "true") {
+          ctx.addIssue({
+            code: "custom",
+            path: [key],
+            message: `${key}=mock is not allowed in production (set ALLOW_MOCK_PROVIDERS_IN_PRODUCTION=true for demos)`,
+          });
+        }
+      }
+    }
+  });
+
+export type Env = z.infer<typeof schema>;
+
+let cached: Env | undefined;
+
+export function env(): Env {
+  if (cached) return cached;
+  const parsed = schema.safeParse(process.env);
+  if (!parsed.success) {
+    const details = parsed.error.issues.map((i) => `  • ${i.path.join(".")}: ${i.message}`).join("\n");
+    throw new Error(`Invalid environment configuration:\n${details}\nSee .env.example for setup instructions.`);
+  }
+  cached = parsed.data;
+  return cached;
+}

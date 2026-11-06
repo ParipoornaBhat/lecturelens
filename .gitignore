@@ -39,3 +39,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+!.env.example
+
+# local object storage (dev) and test artefacts
+/storage
+/storage-test
+/test-results
+/playwright-report
