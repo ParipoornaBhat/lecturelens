@@ -1,14 +1,33 @@
+import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
+import { config } from "dotenv";
+
+// Handle --real-ai flag or REAL_AI env var
+const realAiIndex = process.argv.indexOf("--real-ai");
+const isRealAi = realAiIndex !== -1 || process.env.REAL_AI === "true";
+if (realAiIndex !== -1) {
+  process.argv.splice(realAiIndex, 1);
+}
+
+if (isRealAi) {
+  config({ path: ".env", override: true, quiet: true });
+  process.env.REAL_AI = "true";
+} else {
+  config({ path: ".env.test", override: false, quiet: true });
+  process.env.SPEECH_TO_TEXT_PROVIDER = process.env.SPEECH_TO_TEXT_PROVIDER || "mock";
+  process.env.LLM_PROVIDER = process.env.LLM_PROVIDER || "mock";
+  process.env.OCR_PROVIDER = process.env.OCR_PROVIDER || "mock";
+}
+
+const wavPath = path.resolve(process.cwd(), "demo/assets/lecture.wav").replace(/\\/g, "/");
 
 /**
  * End-to-end tests run against the dev server (npm run dev) with seeded data.
- * Chromium uses a fake microphone so audio capture can be exercised headlessly.
+ * Chromium uses fake media device & UI flags and streams demo/assets/lecture.wav.
  */
 export default defineConfig({
   testDir: "tests/e2e",
-  // Keep artefacts outside the project so the dev server does not see file changes.
   outputDir: "../lecturelens-data/test-results",
-  // Generous: on a cold dev server each new route compiles on first visit.
   timeout: 300_000,
   expect: { timeout: 20_000 },
   fullyParallel: false,
@@ -27,12 +46,20 @@ export default defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         viewport: { width: 1440, height: 900 },
-        launchOptions: { args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] },
+        launchOptions: {
+          args: [
+            "--use-fake-ui-for-media-stream",
+            "--use-fake-device-for-media-stream",
+            `--use-file-for-fake-audio-capture=${wavPath}`,
+          ],
+        },
       },
     },
   ],
   webServer: {
-    command: "npm run dev",
+    command: isRealAi
+      ? "npm run dev"
+      : "cross-env SPEECH_TO_TEXT_PROVIDER=mock LLM_PROVIDER=mock OCR_PROVIDER=mock npm run dev",
     url: "http://localhost:3000/api/health",
     reuseExistingServer: true,
     timeout: 180_000,

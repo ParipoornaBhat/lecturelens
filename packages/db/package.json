@@ -9,12 +9,14 @@
     "./schema": "./src/schema/index.ts",
     "./relations": "./src/relations.ts",
     "./migrate": "./src/migrate.ts",
-    "./seed": "./src/seed.ts"
+    "./seed": "./src/seed.ts",
+    "./seed-demo": "./src/seed-demo.ts"
   },
   "scripts": {
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/migrate.ts",
     "db:seed": "tsx --conditions=react-server src/seed.ts",
+    "db:seed:demo": "tsx --conditions=react-server src/seed-demo.ts",
     "db:studio": "drizzle-kit studio",
     "typecheck": "tsc --noEmit"
   },

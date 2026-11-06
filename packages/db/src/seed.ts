@@ -150,10 +150,10 @@ export async function seed({ quiet = false } = {}) {
       razorpayPlanId: "plan_demo_campus_monthly",
       isPublic: true,
     },
-  ]);
+  ]).onConflictDoNothing({ target: s.plans.key });
 
   // 2. Roles + default permissions
-  const roleRows = await db
+  let roleRows = await db
     .insert(s.roles)
     .values((Object.keys(ROLE_META) as RoleKey[]).map((key) => ({
       key,
@@ -161,7 +161,11 @@ export async function seed({ quiet = false } = {}) {
       description: ROLE_META[key].description,
       isSystem: true,
     })))
+    .onConflictDoNothing({ target: s.roles.key })
     .returning();
+  if (!roleRows.length) {
+    roleRows = await db.select().from(s.roles);
+  }
   const roleId = Object.fromEntries(roleRows.map((r) => [r.key, r.id])) as Record<RoleKey, string>;
 
   await db.insert(s.rolePermissions).values(
@@ -211,7 +215,7 @@ export async function seed({ quiet = false } = {}) {
     .values({ institutionId: inst.id, label: "2026–27", startsOn: "2026-07-01", endsOn: "2027-06-30", isCurrent: true })
     .returning();
 
-  const [odd, even] = await db
+  const [odd, _even] = await db
     .insert(s.semesters)
     .values([
       { academicYearId: year.id, name: "Odd semester 2026", number: 1, startsOn: "2026-07-15", endsOn: "2026-12-10" },
