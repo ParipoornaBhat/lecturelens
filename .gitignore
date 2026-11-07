@@ -48,4 +48,8 @@ next-env.d.ts
 /playwright-report
 /demo/output/raw
 /demo/output/audio
+/demo/output/core-raw
+/demo/output/core-audio
+/demo/output/core-master-audio.mp3
+
 
