@@ -2,21 +2,99 @@
   "$schema": "https://turbo.build/schema.json",
   "tasks": {
     "build": {
-      "dependsOn": ["^build"],
-      "outputs": [".next/**", "!.next/cache/**", "dist/**"]
+      "dependsOn": [
+        "^build"
+      ],
+      "outputs": [
+        ".next/**",
+        "!.next/cache/**",
+        "dist/**"
+      ],
+      "passThroughEnv": [
+        "NODE_ENV",
+        "APP_NAME",
+        "APP_URL",
+        "DATABASE_URL",
+        "AUTH_SECRET",
+        "SESSION_TTL_DAYS",
+        "STORAGE_DRIVER",
+        "LOCAL_STORAGE_DIR",
+        "OBJECT_STORAGE_ENDPOINT",
+        "OBJECT_STORAGE_REGION",
+        "OBJECT_STORAGE_BUCKET",
+        "OBJECT_STORAGE_ACCESS_KEY",
+        "OBJECT_STORAGE_SECRET_KEY",
+        "OBJECT_STORAGE_FORCE_PATH_STYLE",
+        "CLOUDINARY_CLOUD_NAME",
+        "CLOUDINARY_API_KEY",
+        "CLOUDINARY_API_SECRET",
+        "CLOUDINARY_FOLDER",
+        "CLOUDINARY_MAX_PART_BYTES",
+        "CLOUDINARY_MAX_OBJECT_BYTES",
+        "QUEUE_DRIVER",
+        "REDIS_URL",
+        "WORKER_CONCURRENCY",
+        "GROQ_API_KEY",
+        "GEMINI_API_KEY",
+        "OPENROUTER_API_KEY",
+        "OPENAI_COMPATIBLE_API_KEY",
+        "OPENAI_COMPATIBLE_BASE_URL",
+        "AI_TEXT_CHAIN",
+        "AI_VISION_CHAIN",
+        "AI_STT_CHAIN",
+        "GROQ_TEXT_MODELS",
+        "GROQ_VISION_MODELS",
+        "GROQ_STT_MODELS",
+        "GEMINI_TEXT_MODELS",
+        "GEMINI_VISION_MODELS",
+        "OPENROUTER_TEXT_MODELS",
+        "OPENROUTER_VISION_MODELS",
+        "WHISPER_MODEL",
+        "WHISPER_CACHE_DIR",
+        "SPEECH_TO_TEXT_PROVIDER",
+        "SPEECH_TO_TEXT_API_KEY",
+        "LLM_PROVIDER",
+        "LLM_API_KEY",
+        "OCR_PROVIDER",
+        "OCR_API_KEY",
+        "ALLOW_MOCK_PROVIDERS_IN_PRODUCTION",
+        "MAIL_PROVIDER",
+        "MAIL_FROM",
+        "SMTP_URL",
+        "RESEND_API_KEY",
+        "GOOGLE_CLIENT_ID",
+        "GOOGLE_CLIENT_SECRET",
+        "RAZORPAY_KEY_ID",
+        "RAZORPAY_KEY_SECRET",
+        "RAZORPAY_WEBHOOK_SECRET",
+        "BILLING_ENABLED",
+        "PLATFORM_OWNER_EMAIL",
+        "STUDENT_LINK_TTL_DAYS",
+        "MAX_AUDIO_CHUNK_BYTES",
+        "MAX_DECK_BYTES",
+        "MAX_SNAPSHOT_BYTES",
+        "MAX_LECTURE_MINUTES",
+        "MAX_BOARD_PAGES"
+      ]
     },
     "dev": {
       "cache": false,
       "persistent": true
     },
     "typecheck": {
-      "dependsOn": ["^build"]
+      "dependsOn": [
+        "^build"
+      ]
     },
     "lint": {
-      "dependsOn": ["^build"]
+      "dependsOn": [
+        "^build"
+      ]
     },
     "test": {
-      "dependsOn": ["^build"]
+      "dependsOn": [
+        "^build"
+      ]
     }
   }
 }
