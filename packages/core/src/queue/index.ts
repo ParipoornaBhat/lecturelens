@@ -9,7 +9,7 @@ import { createLogger } from "../logging";
  * Durable background job queue with two interchangeable drivers:
  *  - postgres (default): jobs live in `background_jobs`, claimed with FOR UPDATE SKIP LOCKED.
  *  - bullmq: Redis-backed, for higher throughput. Selected with QUEUE_DRIVER=bullmq.
- * Handlers must be idempotent â€“ every job may run more than once.
+ * Handlers must be idempotent – every job may run more than once.
  */
 
 export const QUEUES = {
@@ -25,6 +25,7 @@ export type JobMap = {
   "extract-deck": { deckId: string };
   "process-lecture": { jobId: string };
   "send-email": { messageId: string };
+  "import-recording": { lectureId: string; actorId: string; assetIds: string[]; fileName: string };
 };
 export type JobName = keyof JobMap;
 
@@ -33,6 +34,7 @@ export const JOB_QUEUE: Record<JobName, QueueName> = {
   "extract-deck": QUEUES.slides,
   "process-lecture": QUEUES.processing,
   "send-email": QUEUES.email,
+  "import-recording": QUEUES.processing,
 };
 
 export type EnqueueOptions = { dedupeKey?: string; delayMs?: number; maxAttempts?: number };

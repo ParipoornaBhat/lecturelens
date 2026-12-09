@@ -114,4 +114,6 @@ export const fileKind = pgEnum("file_kind", [
   "slide_thumbnail",
   "avatar",
   "export",
+  // Temporary piece of a large recording upload; joined and deleted by the worker.
+  "recording_upload",
 ]);

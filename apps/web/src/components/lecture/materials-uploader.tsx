@@ -4,7 +4,7 @@ import { Camera, FileAudio, Loader2, Presentation, UploadCloud } from "lucide-re
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { api } from "@/lib/client/api";
+import { api, newId } from "@/lib/client/api";
 import { cn } from "@/lib/utils";
 
 type Kind = "slides" | "photos" | "recording";
@@ -15,6 +15,46 @@ const KINDS: Record<Kind, { title: string; hint: string; accept: string; multipl
   recording: { title: "Recording", hint: "MP3, M4A, WAV, OGG, MP4", accept: "audio/*,video/*,.m4a,.mp3,.wav,.ogg,.webm,.mp4", multiple: false, icon: FileAudio, url: (id) => `/api/lectures/${id}/recording` },
 };
 
+/** Must match RECORDING_LIMITS.partBytes on the server (4 MiB keeps every request under the host body limit). */
+const RECORDING_PART_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Upload any recording the same way, whatever its size: split into pieces, retry each piece, then
+ * hand the joined recording to the background worker. The user sees one upload with progress.
+ */
+async function uploadRecording(lectureId: string, file: File, onProgress: (done: number, total: number) => void) {
+  const uploadId = newId();
+  const count = Math.max(1, Math.ceil(file.size / RECORDING_PART_BYTES));
+  const assetIds: string[] = [];
+  for (let index = 0; index < count; index++) {
+    const piece = file.slice(index * RECORDING_PART_BYTES, (index + 1) * RECORDING_PART_BYTES);
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const form = new FormData();
+        form.append("uploadId", uploadId);
+        form.append("index", String(index));
+        form.append("count", String(count));
+        form.append("totalBytes", String(file.size));
+        form.append("file", piece, `part-${index}`);
+        const r = await api<{ assetId: string }>(`/api/lectures/${lectureId}/recording/parts`, { method: "POST", body: form });
+        assetIds.push(r.assetId);
+        lastError = undefined;
+        break;
+      } catch (err) {
+        lastError = err;
+        await new Promise((res) => setTimeout(res, 1000 * 2 ** attempt));
+      }
+    }
+    if (lastError) throw lastError;
+    onProgress(index + 1, count);
+  }
+  await api(`/api/lectures/${lectureId}/recording/complete`, {
+    method: "POST",
+    json: { uploadId, assetIds, totalBytes: file.size, fileName: file.name },
+  });
+}
+
 /**
  * Add material to a lecture outside the live workspace: a slide deck, photos of a physical board
  * (read by OCR), or a recording made on a phone (transcribed by Whisper).
@@ -22,22 +62,29 @@ const KINDS: Record<Kind, { title: string; hint: string; accept: string; multipl
 export function MaterialsUploader({ lectureId, hasGenerated }: { lectureId: string; hasGenerated: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState<Kind | null>(null);
+  const [progress, setProgress] = useState<string | null>(null);
   const [over, setOver] = useState<Kind | null>(null);
   const inputs = useRef<Partial<Record<Kind, HTMLInputElement | null>>>({});
 
   async function upload(kind: Kind, files: File[]) {
     if (!files.length) return;
     const cfg = KINDS[kind];
-    const form = new FormData();
-    for (const f of cfg.multiple ? files.slice(0, 10) : files.slice(0, 1)) form.append("file", f);
     setBusy(kind);
+    let photoCount = 1;
     try {
-      const r = await api<{ chunks?: number; durationMs?: number; pages?: unknown[] }>(cfg.url(lectureId), { method: "POST", body: form });
+      if (kind === "recording") {
+        await uploadRecording(lectureId, files[0], (done, total) => setProgress(`Uploading ${done} of ${total}…`));
+      } else {
+        const form = new FormData();
+        for (const f of cfg.multiple ? files.slice(0, 10) : files.slice(0, 1)) form.append("file", f);
+        const r = await api<{ pages?: unknown[] }>(cfg.url(lectureId), { method: "POST", body: form });
+        photoCount = r.pages?.length ?? 1;
+      }
       const msg =
         kind === "recording"
-          ? `Recording imported (${Math.round((r.durationMs ?? 0) / 60000)} min). Transcribing in the background…`
+          ? "Recording received. It's being prepared and transcribed in the background."
           : kind === "photos"
-            ? `${r.pages?.length ?? 1} board photo${(r.pages?.length ?? 1) === 1 ? "" : "s"} added. They're read automatically when notes are generated.`
+            ? `${photoCount} board photo${photoCount === 1 ? "" : "s"} added. They're read automatically when notes are generated.`
             : "Slides uploaded. Text and speaker notes are being extracted.";
       toast.success(msg, { description: hasGenerated ? "Regenerate the notes to include the new material." : undefined });
       router.refresh();
@@ -45,6 +92,7 @@ export function MaterialsUploader({ lectureId, hasGenerated }: { lectureId: stri
       toast.error((err as Error).message);
     } finally {
       setBusy(null);
+      setProgress(null);
     }
   }
 
@@ -79,7 +127,7 @@ export function MaterialsUploader({ lectureId, hasGenerated }: { lectureId: stri
             </span>
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-medium">{cfg.title}</span>
-              <span className="block text-xs text-muted-foreground">{busy === kind ? "Uploading…" : cfg.hint}</span>
+              <span className="block text-xs text-muted-foreground">{busy === kind ? (kind === "recording" && progress ? progress : "Uploading…") : cfg.hint}</span>
             </span>
             <UploadCloud className="size-4 text-muted-foreground transition-colors group-hover:text-primary" />
             <input

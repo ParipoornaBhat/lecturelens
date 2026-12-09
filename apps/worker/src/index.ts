@@ -19,6 +19,7 @@ import { env } from "@lecturelens/core/env";
 import { createLogger } from "@lecturelens/core/logging";
 import { claimNextJob, completeJob, deferJob, failJob, QUEUES, recoverStaleJobs, type QueueName } from "@lecturelens/core/queue";
 import { runJob } from "@lecturelens/core/jobs/handlers";
+import { cleanupAbandonedRecordingUploads } from "@lecturelens/core/services/materials";
 
 const log = createLogger("worker");
 const workerId = `${hostname()}:${process.pid}`;
@@ -101,12 +102,18 @@ async function main() {
 
   await recoverStaleJobs();
   const recovery = setInterval(() => recoverStaleJobs().catch((err) => log.error("recovery failed", { err })), 60_000);
+  // Recording pieces from uploads that were never completed. Runs hourly; failures never stop the worker.
+  const cleanup = setInterval(
+    () => cleanupAbandonedRecordingUploads().then((n) => n && log.info("removed abandoned recording pieces", { count: n })).catch((err) => log.error("upload cleanup failed", { err })),
+    60 * 60_000,
+  );
   const loops = Array.from({ length: CONCURRENCY }, (_, i) => postgresLoop(i));
   const shutdown = async () => {
     if (stopping) return;
     log.info("worker stopping…");
     stopping = true;
     clearInterval(recovery);
+    clearInterval(cleanup);
     await Promise.race([Promise.all(loops), sleep(15_000)]);
     await closeDb();
     process.exit(0);
