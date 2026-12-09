@@ -11,7 +11,7 @@ const log = createLogger("learn-api");
 
 /**
  * Student-facing API. Access is either:
- *  - a personal lecture link (X-Lecture-Token header â€“ not a cookie, so no CSRF exposure), or
+ *  - a personal lecture link (X-Lecture-Token header – not a cookie, so no CSRF exposure), or
  *  - a signed-in student session (same-origin enforced for writes).
  * Both resolve to { lectureId, studentId }; enrollment + publication are checked in the services.
  */

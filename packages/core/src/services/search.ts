@@ -27,7 +27,7 @@ export async function search(user: AuthUser, rawQuery: string, opts: { limit?: n
   const isManager = user.permissions.includes("courses.manage");
   const tsq = sql`websearch_to_tsquery('simple', ${q})`;
   const like = `%${q.replace(/[%_\\]/g, "\\$&")}%`;
-  const hl = (col: ReturnType<typeof sql>) => sql`ts_headline('simple', ${col}, ${tsq}, 'StartSel=Â«, StopSel=Â», MaxWords=28, MinWords=12, ShortWord=2, MaxFragments=1')`;
+  const hl = (col: ReturnType<typeof sql>) => sql`ts_headline('simple', ${col}, ${tsq}, 'StartSel=«, StopSel=», MaxWords=28, MinWords=12, ShortWord=2, MaxFragments=1')`;
   const match = (col: ReturnType<typeof sql>) => sql`(to_tsvector('simple', ${col}) @@ ${tsq} or ${col} ilike ${like})`;
 
   // Lecture ids this user may search.
@@ -39,7 +39,7 @@ export async function search(user: AuthUser, rawQuery: string, opts: { limit?: n
 
   const parts = [
     sql`select 'lecture' as type, l.id, l.id as lecture_id, l.title, ${hl(sql`coalesce(l.title,'') || ' ' || coalesce(l.topic,'')`)} as snippet,
-          c.code || ' Â· ' || c.title as context, null::bigint as at_ms,
+          c.code || ' · ' || c.title as context, null::bigint as at_ms,
           ts_rank(to_tsvector('simple', coalesce(l.title,'') || ' ' || coalesce(l.topic,'')), ${tsq}) + 0.5 as rank
         from lecture_sessions l join course_offerings o on o.id = l.offering_id join courses c on c.id = o.course_id
         where l.id in (${scope}) and ${match(sql`coalesce(l.title,'') || ' ' || coalesce(l.topic,'')`)}`,
@@ -60,12 +60,12 @@ export async function search(user: AuthUser, rawQuery: string, opts: { limit?: n
   }
   parts.push(
     isStaff
-      ? sql`select 'course' as type, o.id, null::uuid as lecture_id, c.code || ' Â· ' || c.title as title, coalesce(c.description,'') as snippet,
+      ? sql`select 'course' as type, o.id, null::uuid as lecture_id, c.code || ' · ' || c.title as title, coalesce(c.description,'') as snippet,
             'Section ' || o.section as context, null::bigint as at_ms, 1.0 as rank
           from course_offerings o join courses c on c.id = o.course_id
           where c.institution_id = ${user.institutionId} ${isManager ? sql`` : sql`and o.id in (select offering_id from course_faculty where user_id = ${user.id})`}
             and ${match(sql`c.code || ' ' || c.title || ' ' || coalesce(c.description,'')`)}`
-      : sql`select 'course' as type, o.id, null::uuid as lecture_id, c.code || ' Â· ' || c.title as title, coalesce(c.description,'') as snippet,
+      : sql`select 'course' as type, o.id, null::uuid as lecture_id, c.code || ' · ' || c.title as title, coalesce(c.description,'') as snippet,
             'Section ' || o.section as context, null::bigint as at_ms, 1.0 as rank
           from course_offerings o join courses c on c.id = o.course_id join course_enrollments e on e.offering_id = o.id and e.user_id = ${user.id} and e.status = 'active'
           where ${match(sql`c.code || ' ' || c.title || ' ' || coalesce(c.description,'')`)}`,

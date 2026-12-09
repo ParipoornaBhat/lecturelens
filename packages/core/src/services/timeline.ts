@@ -5,7 +5,7 @@ import { lectureBookmarks, lectureSlides, lectureTimelineEvents, transcriptAnnot
 
 /**
  * Unified lecture timeline: session events, board page events, slide changes, bookmarks and
- * annotated transcript moments â€“ all on the shared session clock.
+ * annotated transcript moments – all on the shared session clock.
  */
 export async function getTimeline(lectureId: string) {
   const [events, bookmarks, annotated] = await Promise.all([
@@ -65,7 +65,7 @@ function describe(type: string, slideIndex: number | null, slideTitle: string | 
     case "page_created": return "New board page";
     case "page_switched": return "Switched board page";
     case "page_cleared": return "Board page cleared";
-    case "slide_changed": return `Slide ${(slideIndex ?? 0) + 1}${slideTitle ? ` Â· ${slideTitle}` : ""}`;
+    case "slide_changed": return `Slide ${(slideIndex ?? 0) + 1}${slideTitle ? ` · ${slideTitle}` : ""}`;
     case "deck_uploaded": return "Slide deck added";
     default: return type;
   }

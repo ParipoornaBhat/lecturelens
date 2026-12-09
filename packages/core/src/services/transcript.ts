@@ -111,7 +111,7 @@ export async function retryChunkTranscription(lectureId: string, chunkId: string
 }
 
 /**
- * Re-run speech-to-text over a lecture's stored audio â€“ e.g. it was recorded while the mock
+ * Re-run speech-to-text over a lecture's stored audio – e.g. it was recorded while the mock
  * provider was active, or chunks failed. Placeholder (mock) segments are removed; real provider,
  * browser and manual segments (and faculty corrections) are kept.
  */

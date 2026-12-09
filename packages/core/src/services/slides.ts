@@ -23,7 +23,7 @@ export async function uploadDeck(user: AuthUser, lecture: Lecture, file: { name:
   let kind: "pptx" | "pdf";
   if (type === "pdf") kind = "pdf";
   else if (type === "zip" && lower.endsWith(".pptx")) kind = "pptx";
-  else if (lower.endsWith(".ppt")) throw new AppError("VALIDATION", "Legacy .ppt files aren't supported â€“ save as .pptx or export to PDF.");
+  else if (lower.endsWith(".ppt")) throw new AppError("VALIDATION", "Legacy .ppt files aren't supported – save as .pptx or export to PDF.");
   else throw new AppError("VALIDATION", "Upload a PowerPoint (.pptx) or PDF file.");
 
   const asset = await storeFile({
@@ -116,7 +116,7 @@ export async function listDecks(lectureId: string) {
 
 export type DeckPayload = Awaited<ReturnType<typeof listDecks>>;
 
-/** Record that a slide was put on screen at `atMs` â€“ used to align slides with the transcript. */
+/** Record that a slide was put on screen at `atMs` – used to align slides with the transcript. */
 export async function recordSlideChange(user: AuthUser, lecture: Lecture, input: { slideId: string; atMs: number; clientEventId: string }) {
   const [slide] = await db
     .select({ id: lectureSlides.id, index: lectureSlides.index, deckId: lectureSlides.deckId })

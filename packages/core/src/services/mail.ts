@@ -88,7 +88,7 @@ async function provider(): Promise<MailProvider> {
   return p === "resend" ? resendProvider : p === "smtp" ? smtpProvider() : logProvider;
 }
 
-/** Worker job: deliver one queued email. Idempotent â€“ sent messages are skipped. */
+/** Worker job: deliver one queued email. Idempotent – sent messages are skipped. */
 export async function deliverEmailJob(messageId: string, opts: { finalAttempt: boolean }) {
   const [m] = await db.select().from(emailMessages).where(eq(emailMessages.id, messageId));
   if (!m || m.status === "completed") return { skipped: true };
@@ -114,7 +114,7 @@ export function emailLayout(opts: { brand: string; institution: string; heading:
   return `<!doctype html><html><body style="margin:0;background:#f4f5fa;font-family:Segoe UI,Helvetica,Arial,sans-serif;color:#1f2333">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:24px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e3e5ef">
-<tr><td style="background:#4338ca;color:#fff;padding:18px 24px;font-weight:600;font-size:15px">${esc(opts.brand)} <span style="opacity:.75;font-weight:400">Â· ${esc(opts.institution)}</span></td></tr>
+<tr><td style="background:#4338ca;color:#fff;padding:18px 24px;font-weight:600;font-size:15px">${esc(opts.brand)} <span style="opacity:.75;font-weight:400">· ${esc(opts.institution)}</span></td></tr>
 <tr><td style="padding:26px 24px 8px"><h1 style="margin:0 0 12px;font-size:20px;line-height:1.3">${esc(opts.heading)}</h1>${opts.bodyHtml}</td></tr>
 ${opts.cta ? `<tr><td style="padding:8px 24px 26px"><a href="${esc(opts.cta.href)}" style="display:inline-block;background:#4338ca;color:#fff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:600">${esc(opts.cta.label)}</a></td></tr>` : ""}
 <tr><td style="padding:16px 24px;border-top:1px solid #eceef5;font-size:12px;color:#6b7083">${esc(opts.footer ?? "")}</td></tr>

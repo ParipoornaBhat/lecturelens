@@ -137,7 +137,7 @@ export async function replyToQuestion(user: AuthUser, lectureId: string, questio
     to: row.email,
     toName: row.name,
     replyTo: user.email,
-    subject: `Re: your question about â€œ${row.title}â€`,
+    subject: `Re: your question about “${row.title}”`,
     kind: "teacher_reply",
     relatedId: questionId,
     html: emailLayout({
@@ -337,18 +337,18 @@ export async function emailUsageReport(user: AuthUser, to: string, range: { from
   await queueEmail({
     institutionId: user.institutionId,
     to,
-    subject: `${brand.name} usage report Â· ${formatDate(range.from)} â€“ ${formatDate(range.to)}`,
+    subject: `${brand.name} usage report · ${formatDate(range.from)} – ${formatDate(range.to)}`,
     kind: "usage_report",
     html: emailLayout({
       brand: brand.name,
       institution: inst?.name ?? "",
       heading: "Monthly usage report",
-      bodyHtml: `<p style="margin:0 0 12px;color:#6b7083">${escapeHtml(formatDate(range.from))} â€“ ${escapeHtml(formatDate(range.to))}</p>
+      bodyHtml: `<p style="margin:0 0 12px;color:#6b7083">${escapeHtml(formatDate(range.from))} – ${escapeHtml(formatDate(range.to))}</p>
 <p style="margin:0 0 12px;line-height:1.7"><strong>${r.totals.lectures}</strong> lectures recorded (${escapeHtml(formatDuration(r.totals.ms))}), <strong>${r.totals.sent}</strong> sent to students. <strong>${r.totals.studentsReached}</strong> students opened lecture material (${r.totals.visits} visits). <strong>${r.totals.quizAttempts}</strong> quiz attempts${r.totals.avgScorePct != null ? `, average ${r.totals.avgScorePct}%` : ""}. <strong>${r.totals.questions}</strong> questions asked by students.</p>
 <table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="background:#f4f5fa"><th style="padding:6px 8px;text-align:left">Department</th><th style="padding:6px 8px;text-align:right">Lectures</th><th style="padding:6px 8px;text-align:right">Teaching time</th><th style="padding:6px 8px;text-align:right">Faculty</th></tr>${rowsHtml}</table>`,
       cta: { href: `${env().APP_URL}/reports`, label: "Open reports" },
       footer: `Sent by ${user.displayName} from ${brand.name}.`,
     }),
-    text: `Usage ${formatDate(range.from)} â€“ ${formatDate(range.to)}: ${r.totals.lectures} lectures, ${r.totals.sent} sent, ${r.totals.studentsReached} students reached, ${r.totals.quizAttempts} quiz attempts.`,
+    text: `Usage ${formatDate(range.from)} – ${formatDate(range.to)}: ${r.totals.lectures} lectures, ${r.totals.sent} sent, ${r.totals.studentsReached} students reached, ${r.totals.quizAttempts} quiz attempts.`,
   });
 }

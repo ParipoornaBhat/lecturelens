@@ -15,7 +15,7 @@ export type AuditEntry = {
   ip?: string | null;
 };
 
-/** Append an audit record. Never throws â€“ auditing failures are logged, not surfaced to users. */
+/** Append an audit record. Never throws – auditing failures are logged, not surfaced to users. */
 export async function audit(entry: AuditEntry, tx?: Tx) {
   try {
     await (tx ?? db).insert(auditLogs).values({

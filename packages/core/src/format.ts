@@ -26,7 +26,7 @@ export function formatBytes(n: number) {
 }
 
 export function formatDate(d: Date | string | null | undefined, opts: Intl.DateTimeFormatOptions = { dateStyle: "medium" }) {
-  if (!d) return "â€”";
+  if (!d) return "—";
   return new Intl.DateTimeFormat("en-IN", opts).format(typeof d === "string" ? new Date(d) : d);
 }
 

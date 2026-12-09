@@ -1,8 +1,8 @@
 ﻿/**
- * Permission catalogue. Role â†’ permission grants live in `role_permissions` (seeded from
+ * Permission catalogue. Role → permission grants live in `role_permissions` (seeded from
  * DEFAULT_ROLE_PERMISSIONS and editable by administrators). Course-scoped checks
  * (is this faculty assigned to this offering? is this student enrolled?) are done
- * separately in `src/server/authz.ts` â€“ a role permission alone never grants access
+ * separately in `src/server/authz.ts` – a role permission alone never grants access
  * to another course's data.
  */
 export const PERMISSIONS = {

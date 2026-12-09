@@ -46,7 +46,7 @@ export async function extractPptx(buf: Buffer): Promise<ExtractedSlide[]> {
   const rels = await zip.file("ppt/_rels/presentation.xml.rels")?.async("string");
   if (!pres || !rels) throw new Error("This file is not a valid PowerPoint (.pptx) presentation.");
 
-  // Slide order comes from presentation.xml's sldIdLst â†’ relationship ids â†’ slide paths.
+  // Slide order comes from presentation.xml's sldIdLst → relationship ids → slide paths.
   const relMap = new Map<string, string>();
   for (const m of rels.matchAll(/<Relationship [^>]*Id="([^"]+)"[^>]*Target="([^"]+)"/g)) relMap.set(m[1], m[2]);
   for (const m of rels.matchAll(/<Relationship [^>]*Target="([^"]+)"[^>]*Id="([^"]+)"/g)) relMap.set(m[2], m[1]);
@@ -69,7 +69,7 @@ export async function extractPptx(buf: Buffer): Promise<ExtractedSlide[]> {
       }
     }
 
-    // Speaker notes: slideN.xml.rels â†’ notesSlide
+    // Speaker notes: slideN.xml.rels → notesSlide
     const slideRelsPath = path.replace(/slides\/(slide\d+\.xml)$/, "slides/_rels/$1.rels");
     const slideRels = await zip.file(slideRelsPath)?.async("string");
     let speakerNotes: string | null = null;

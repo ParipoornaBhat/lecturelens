@@ -1,6 +1,6 @@
 ﻿/**
  * Minimal structured logger (JSON lines in production, readable in development).
- * Replace `emit` with a transport (pino, OpenTelemetry, Sentry â€¦) without touching call sites.
+ * Replace `emit` with a transport (pino, OpenTelemetry, Sentry …) without touching call sites.
  */
 type Level = "debug" | "info" | "warn" | "error";
 type Fields = Record<string, unknown>;

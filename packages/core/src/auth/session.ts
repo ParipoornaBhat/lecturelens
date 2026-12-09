@@ -103,7 +103,7 @@ export async function validateSessionToken(token: string): Promise<AuthUser | nu
     return null;
   }
 
-  // Impersonation sessions have a fixed short lifetime â€“ never extended.
+  // Impersonation sessions have a fixed short lifetime – never extended.
   if (!row.session.impersonatorId && row.session.expiresAt.getTime() - Date.now() < ttlMs() - RENEW_THRESHOLD_MS) {
     await db
       .update(sessions)
