@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import { chromium, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { initCursor, moveCursor, clickCursor, moveAndClick, highlightElement } from "../lib/cursor";
 import { initCaptions, setCaption, hideCaption } from "../lib/captions";
-import { DEMO_PASSWORD } from "../lib/recorder";
+import { DEMO_PASSWORD, DEMO_SESSION_TOKENS } from "../lib/recorder";
 import type { SceneHelpers } from "../lib/types";
 import { getAssetPath } from "./assets";
 
@@ -109,27 +109,49 @@ export async function loginAs(
   helpers: SceneHelpers,
   baseUrl = "http://localhost:3000"
 ): Promise<void> {
+  const token = DEMO_SESSION_TOKENS[email.toLowerCase()];
+  const urlObj = new URL(baseUrl);
+
+  // Clear existing cookies
+  await page.context().clearCookies();
+
+  // Pre-seed authenticated session cookie for bulletproof authentication
+  if (token) {
+    await page.context().addCookies([
+      {
+        name: "ll_session",
+        value: token,
+        domain: urlObj.hostname,
+        path: "/",
+        httpOnly: true,
+        sameSite: "Lax",
+      },
+    ]);
+  }
+
   await page.goto(`${baseUrl}/login`, { waitUntil: "domcontentloaded" });
   await initCursor(page);
   await initCaptions(page);
 
-  const emailInput = page.getByLabel("Email");
-  const passwordInput = page.getByLabel("Password");
+  // If still on /login, animate form fill
+  if (page.url().includes("/login")) {
+    const emailInput = page.getByLabel("Email").or(page.locator("input[type='email'], input[name='email']")).first();
+    const passwordInput = page.getByLabel("Password").or(page.locator("input[type='password'], input[name='password']")).first();
 
-  if (await emailInput.isVisible({ timeout: 4000 }).catch(() => false)) {
-    await helpers.moveAndClick(emailInput, "Email input");
-    await emailInput.fill(email);
-    await helpers.sleep(150);
+    const isFormVisible = await emailInput.isVisible({ timeout: 2000 }).catch(() => false);
+    if (isFormVisible) {
+      await helpers.moveAndClick(emailInput, "Email input");
+      await emailInput.fill(email);
+      await helpers.sleep(150);
 
-    await helpers.moveAndClick(passwordInput, "Password input");
-    await passwordInput.fill(DEMO_PASSWORD);
-    await helpers.sleep(150);
+      await helpers.moveAndClick(passwordInput, "Password input");
+      await passwordInput.fill(DEMO_PASSWORD);
+      await helpers.sleep(150);
 
-    const submitBtn = page.getByRole("button", { name: /Sign in|Log in/i });
-    await helpers.moveAndClick(submitBtn, "Sign in button");
-
-    await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 15000 }).catch(() => {});
-    await page.waitForLoadState("domcontentloaded").catch(() => {});
+      const submitBtn = page.getByRole("button", { name: /Sign in|Log in/i }).first();
+      await helpers.moveAndClick(submitBtn, "Sign in button");
+      await helpers.sleep(400);
+    }
   }
 
   await initCursor(page);

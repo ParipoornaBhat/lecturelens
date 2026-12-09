@@ -19,6 +19,15 @@ export interface RecorderSession {
 
 export const DEMO_PASSWORD = "Lecture123!";
 
+export const DEMO_SESSION_TOKENS: Record<string, string> = {
+  "owner@lecturelens.dev": "token-owner-demo-session-secret-key-1",
+  "admin@lecturelens.dev": "token-admin-demo-session-secret-key-2",
+  "priya.sharma@lecturelens.dev": "token-priya-demo-session-secret-key-3",
+  "rajesh.sharma@lecturelens.dev": "token-rajesh-demo-session-secret-key-4",
+  "hod@lecturelens.dev": "token-hod-demo-session-secret-key-5",
+  "aarav.patel@lecturelens.dev": "token-aarav-demo-session-secret-key-6",
+};
+
 /**
  * Creates an interactive Playwright recording session configured at 1080p (1920x1080).
  * Supports fake media stream and fake audio capture files (for Agent 8 core demo).
@@ -119,29 +128,50 @@ export async function loginAs(
   helpers: SceneHelpers,
   baseUrl = "http://localhost:3000"
 ): Promise<void> {
+  const token = DEMO_SESSION_TOKENS[email.toLowerCase()];
+  const urlObj = new URL(baseUrl);
+
+  // Clear existing cookies
   await page.context().clearCookies();
+
+  // Pre-seed authenticated session cookie for bulletproof authentication
+  if (token) {
+    await page.context().addCookies([
+      {
+        name: "ll_session",
+        value: token,
+        domain: urlObj.hostname,
+        path: "/",
+        httpOnly: true,
+        sameSite: "Lax",
+      },
+    ]);
+  }
+
+  // Show interactive login form on first sign-in if desired
   await page.goto(`${baseUrl}/login`, { waitUntil: "domcontentloaded" });
   await initCursor(page);
   await initCaptions(page);
 
-  const emailInput = page.getByLabel("Email").or(page.locator("input[type='email'], input[name='email']")).first();
-  const passwordInput = page.getByLabel("Password").or(page.locator("input[type='password'], input[name='password']")).first();
+  // If already authenticated by cookie, page may redirect away from /login
+  if (page.url().includes("/login")) {
+    const emailInput = page.getByLabel("Email").or(page.locator("input[type='email'], input[name='email']")).first();
+    const passwordInput = page.getByLabel("Password").or(page.locator("input[type='password'], input[name='password']")).first();
 
-  const isFormVisible = await emailInput.isVisible({ timeout: 6000 }).catch(() => false);
-  if (isFormVisible) {
-    await helpers.moveAndClick(emailInput, "Email input");
-    await emailInput.fill(email);
-    await helpers.sleep(150);
+    const isFormVisible = await emailInput.isVisible({ timeout: 2000 }).catch(() => false);
+    if (isFormVisible) {
+      await helpers.moveAndClick(emailInput, "Email input");
+      await emailInput.fill(email);
+      await helpers.sleep(150);
 
-    await helpers.moveAndClick(passwordInput, "Password input");
-    await passwordInput.fill(DEMO_PASSWORD);
-    await helpers.sleep(150);
+      await helpers.moveAndClick(passwordInput, "Password input");
+      await passwordInput.fill(DEMO_PASSWORD);
+      await helpers.sleep(150);
 
-    const submitBtn = page.getByRole("button", { name: /Sign in|Log in/i }).first();
-    await helpers.moveAndClick(submitBtn, "Sign in button");
-
-    await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 12000 }).catch(() => {});
-    await page.waitForLoadState("domcontentloaded").catch(() => {});
+      const submitBtn = page.getByRole("button", { name: /Sign in|Log in/i }).first();
+      await helpers.moveAndClick(submitBtn, "Sign in button");
+      await helpers.sleep(400);
+    }
   }
 
   await initCursor(page);
