@@ -43,7 +43,7 @@ test("faculty captures a lecture: board persists across refresh, audio is chunke
   await page.goto("/faculty/lectures/new");
   const title = `E2E lecture ${Date.now()}`;
   await page.getByLabel("Lecture title").fill(title);
-  await page.getByRole("button", { name: "Continue to lecture workspace" }).click();
+  await page.getByRole("button", { name: "Continue to live workspace" }).click();
   await page.waitForURL(/\/live$/);
   const lectureId = page.url().split("/").at(-2)!;
 
@@ -152,15 +152,34 @@ test("faculty reviews generated material; a student opens the emailed link, take
   await page.goto(`/faculty/lectures/${lectureId}/review`);
   await expect(page.getByRole("tab", { name: /Notes/ })).toBeVisible();
   await expect(page.getByText("Quick revision").first()).toBeVisible();
+  // Review gate: confirm note sections the generator flagged (saving a reviewed section clears its flag).
+  const flaggedSections = page.locator('article[class*="border-warning"]');
+  while ((await flaggedSections.count()) > 0) {
+    const before = await flaggedSections.count();
+    const card = flaggedSections.first();
+    await card.getByRole("button", { name: "Edit" }).click();
+    await card.getByRole("button", { name: "Save" }).click();
+    await expect(flaggedSections).toHaveCount(before - 1);
+  }
   await page.getByRole("tab", { name: /Quiz/ }).click();
   await expect(page.getByText("Quiz settings")).toBeVisible();
-  await page.getByRole("tab", { name: /Sen[dt]/ }).click();
-  const sendBtn = page.getByRole("button", { name: /^Send to \d+ student/ });
-  if (await sendBtn.isVisible()) {
-    await sendBtn.click();
-    await page.getByRole("button", { name: "Send", exact: true }).click();
-    await expect(page.getByText(/Sent to \d+ students/).first()).toBeVisible();
+  // Review gate: remove questions the quality checks flagged (a teacher could also edit them).
+  page.on("dialog", (d) => d.accept());
+  const flaggedCards = page.locator('article[class*="border-warning"]');
+  while ((await flaggedCards.count()) > 0) {
+    const before = await flaggedCards.count();
+    await flaggedCards.first().getByRole("button", { name: "Delete question" }).click();
+    await expect(flaggedCards).toHaveCount(before - 1);
   }
+
+  await page.getByRole("tab", { name: /Sen[dt]/ }).click();
+  // The teacher reviews and publishes directly: no HoD sign-off step by default.
+  await expect(page.getByRole("button", { name: "Submit for HoD approval" })).toHaveCount(0);
+  const sendBtn = page.getByRole("button", { name: /^Send to \d+ student/ });
+  await expect(sendBtn).toBeVisible();
+  await sendBtn.click();
+  await page.getByRole("button", { name: "Send now" }).click();
+  await expect(page.getByText(/Sent to \d+ students/).first()).toBeVisible();
   expect(errors).toEqual([]);
 
   // Find Aarav's personal link in the outbox (MAIL_PROVIDER=log) via the admin console.
@@ -180,9 +199,11 @@ test("faculty reviews generated material; a student opens the emailed link, take
   const studentErrors = trackErrors(sp);
   await sp.goto(new URL(link!).pathname);
   await expect(sp.getByRole("heading", { name: /Binary Search Trees/ })).toBeVisible();
-  await expect(sp.getByText("Recap")).toBeVisible();
+  await expect(sp.getByText(/Recap/).first()).toBeVisible();
+  // The quiz lives in its own tab of the study hub.
+  await sp.getByRole("tab", { name: /Quiz/ }).click();
   // The seeded student may already have used every attempt in earlier runs.
-  const start = sp.getByRole("button", { name: /Start quiz|Retake quiz|No attempts left/ });
+  const start = sp.getByRole("button", { name: /Start quiz|Retake quiz|No attempts remaining/ });
   await expect(start).toBeVisible();
   if (await start.isEnabled()) {
     await start.click();
@@ -194,11 +215,12 @@ test("faculty reviews generated material; a student opens the emailed link, take
     }
     for (const t of await sp.locator('main input[placeholder="Your answer"], main textarea[placeholder^="Explain"]').all()) await t.fill("height");
     sp.once("dialog", (d) => d.accept());
-    await sp.getByRole("button", { name: "Submit" }).click();
-    await expect(sp.getByText("Your score")).toBeVisible();
+    await sp.getByRole("button", { name: "Submit quiz" }).click();
+    await expect(sp.getByText("Score", { exact: true })).toBeVisible();
   }
-  await sp.getByPlaceholder(/Why does inserting/).fill("What does search time depend on?");
-  await sp.getByRole("button", { name: "Get answer" }).click();
+  await sp.getByRole("tab", { name: /Ask AI/ }).click();
+  await sp.getByPlaceholder(/Ask a question about this lecture/).fill("What does search time depend on?");
+  await sp.getByRole("button", { name: "Send question" }).click();
   await expect(sp.getByText("Here's what the lecture says")).toBeVisible();
   expect(studentErrors).toEqual([]);
   await anon.close();

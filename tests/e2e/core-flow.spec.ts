@@ -137,7 +137,8 @@ test.describe("Core Lecture Flow E2E", () => {
       headers: { Origin: new URL(page.url()).origin },
       data: { kind: "end_of_lecture" },
     });
-    expect([200, 201, 202]).toContain(processRes.status());
+    // 409 = the end-of-lecture job was already queued automatically when the lecture ended.
+    expect([200, 201, 202, 409]).toContain(processRes.status());
 
     await expect.poll(async () => {
       const state = await (await page.request.get(`/api/lectures/${lectureId}/state`)).json();
@@ -166,36 +167,50 @@ test.describe("Core Lecture Flow E2E", () => {
       }
     }
 
-    // If HoD approval is required by the institution, approve it as HoD
-    const gateRes = await page.request.get(`/api/lectures/${lectureId}/send`);
-    const gate = gateRes.ok() ? (await gateRes.json()).data : null;
-    if (gate?.requireHodApproval && gate?.approval?.status !== "approved") {
-      const hodContext = await browser.newContext();
-      const hodPage = await hodContext.newPage();
-      await login(hodPage, "hod@lecturelens.dev");
-      await hodPage.request.post(`/api/lectures/${lectureId}/approval`, {
-        headers: { Origin: new URL(page.url()).origin },
-        data: { action: "approve", comment: "E2E automated approval" },
-      }).catch(() => {});
-      await hodContext.close();
+    // The teacher reviews the generated material and publishes it. No HoD step by default.
+    await page.goto(`/faculty/lectures/${lectureId}/review`);
+    page.on("dialog", (d) => d.accept());
+    // Board photos wait for the teacher: check the text read from them, or describe them when nothing was read.
+    await page.getByRole("tab", { name: /Board pages/ }).click();
+    const boardText = page.getByPlaceholder("Type what's written or drawn");
+    while ((await boardText.count()) > 0) {
+      const before = await boardText.count();
+      const box = boardText.first();
+      if (!(await box.inputValue()).trim()) await box.fill("F = ma; free-body diagram of a block with applied force F and friction f");
+      await page.getByRole("button", { name: /Approve text|Save description/ }).first().click();
+      await expect(boardText).toHaveCount(before - 1);
+    }
+    await page.getByRole("tab", { name: /Notes/ }).click();
+    // Confirm note sections the generator flagged (saving a reviewed section clears its flag).
+    const flaggedSections = page.locator('article[class*="border-warning"]');
+    while ((await flaggedSections.count()) > 0) {
+      const before = await flaggedSections.count();
+      const card = flaggedSections.first();
+      await card.getByRole("button", { name: "Edit" }).click();
+      await card.getByRole("button", { name: "Save" }).click();
+      await expect(flaggedSections).toHaveCount(before - 1);
+    }
+    // Remove quiz questions the quality checks flagged.
+    await page.getByRole("tab", { name: /Quiz/ }).click();
+    const flaggedQuestions = page.locator('article[class*="border-warning"]');
+    while ((await flaggedQuestions.count()) > 0) {
+      const before = await flaggedQuestions.count();
+      await flaggedQuestions.first().getByRole("button", { name: "Delete question" }).click();
+      await expect(flaggedQuestions).toHaveCount(before - 1);
     }
 
-    // 10. Publish
-    await page.goto(`/faculty/lectures/${lectureId}/review`);
+    // 10. Publish (the review gate is clear, so Send is enabled)
     await page.getByRole("tab", { name: /Sen[dt]/ }).click();
+    await expect(page.getByRole("button", { name: "Submit for HoD approval" })).toHaveCount(0);
     const sendBtn = page.getByRole("button", { name: /^Send to \d+ student/ });
-    if (await sendBtn.isVisible()) {
-      await sendBtn.click();
-      const confirmSend = page.getByRole("button", { name: "Send", exact: true });
-      if (await confirmSend.isVisible()) {
-        await confirmSend.click();
-      }
-      await expect(page.getByText(/Sent to \d+ students|Already sent/i).first()).toBeVisible({ timeout: 20_000 });
-    }
+    await expect(sendBtn).toBeEnabled();
+    await sendBtn.click();
+    await page.getByRole("button", { name: "Send now" }).click();
+    await expect(page.getByText(/Sent to \d+ students/).first()).toBeVisible({ timeout: 20_000 });
 
     // Verify lecture state is published
     const finalState = await (await page.request.get(`/api/lectures/${lectureId}/state`)).json();
-    expect(["published", "ready", "ended"]).toContain(finalState.data.status);
+    expect(finalState.data.status).toBe("published");
     expect(errors).toEqual([]);
   });
 
