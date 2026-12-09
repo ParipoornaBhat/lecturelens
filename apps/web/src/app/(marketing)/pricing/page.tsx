@@ -3,6 +3,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Check, Sparkles } from "lucide-react";
 import { eq } from "drizzle-orm";
+
+// Plans come from the database, so this page must render per request, not during the build.
+export const dynamic = "force-dynamic";
 import { db } from "@/db";
 import { plans as plansTable } from "@/db/schema";
 import { buttonVariants } from "@/components/ui/button";
