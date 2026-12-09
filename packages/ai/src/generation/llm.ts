@@ -388,6 +388,8 @@ export class LlmGenerators implements LectureNotesGenerator, QuizGenerator, Lect
 
 export function configuredModel(): StructuredModel | null {
   const provider = process.env.LLM_PROVIDER;
+  // An explicit "mock" always means the offline generator, even when provider keys or a chain are configured.
+  if (provider === "mock") return null;
   const apiKey = process.env.LLM_API_KEY || "";
   const { llm } = aiConfig();
   if (provider === "anthropic") return new AnthropicModel(apiKey, llm.models[0]);

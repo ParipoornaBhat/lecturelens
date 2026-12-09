@@ -35,8 +35,10 @@ Rules:
 Respond with one JSON object: {"text": string, "math": string[], "diagrams": string[], "confidence": number}.`;
 
 export function ocrEnabled() {
-  const prov = process.env.OCR_PROVIDER ?? "mock";
-  if (prov !== "mock") return true;
+  const prov = process.env.OCR_PROVIDER;
+  // An explicit "mock" always turns OCR off, even when vision keys are configured.
+  if (prov === "mock") return false;
+  if (prov) return true;
   return Boolean(process.env.GEMINI_API_KEY || process.env.OPENROUTER_API_KEY || process.env.OCR_API_KEY);
 }
 

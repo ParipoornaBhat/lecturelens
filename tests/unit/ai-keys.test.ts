@@ -107,8 +107,9 @@ describe("AI key isolation & hygiene", () => {
     expect(groq.defaultTextModels).not.toContain("llama-3.3-70b-versatile");
     expect(groq.defaultTextModels).not.toContain("llama-3.1-8b-instant");
 
-    // Verify vision models are empty
-    expect(groq.defaultVisionModels).toEqual([]);
+    // Groq reads board images with Qwen 3.8 (the retired llama-3.2 vision previews are gone)
+    expect(groq.defaultVisionModels).toEqual(["qwen/qwen3.8-27b"]);
+    expect(groq.defaultVisionModels.some((m) => m.includes("llama-3.2"))).toBe(false);
   });
 
   it("returns per-provider status without revealing actual keys", () => {

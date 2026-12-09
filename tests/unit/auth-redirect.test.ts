@@ -74,13 +74,13 @@ describe("AI key isolation and preset hygiene", () => {
     process.env = { ...origEnv };
   });
 
-  it("uses updated Groq model defaults and disables vision", () => {
+  it("uses updated Groq model defaults and reads board images with Qwen", () => {
     expect(PRESETS.groq.defaultTextModels).toEqual([
       "openai/gpt-oss-120b",
       "qwen/qwen3.8-27b",
       "openai/gpt-oss-20b",
     ]);
-    expect(PRESETS.groq.defaultVisionModels).toEqual([]);
+    expect(PRESETS.groq.defaultVisionModels).toEqual(["qwen/qwen3.8-27b"]);
   });
 });
 

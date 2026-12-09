@@ -128,15 +128,17 @@ export const PRESETS: Record<string, ProviderPreset> = {
     name: "groq",
     baseUrl: GROQ_BASE_URL,
     defaultTextModels: ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"],
-    defaultVisionModels: [],
+    // Qwen 3.8 accepts images: fast, accurate board OCR on the free tier.
+    defaultVisionModels: ["qwen/qwen3.8-27b"],
     defaultSttModels: ["whisper-large-v3-turbo", "whisper-large-v3"],
     getApiKey: () => process.env.GROQ_API_KEY || getLegacyKeyFor("groq"),
   },
   gemini: {
     name: "gemini",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-    defaultTextModels: ["gemini-2.5-flash", "gemini-2.0-flash"],
-    defaultVisionModels: ["gemini-2.5-flash", "gemini-2.0-flash"],
+    // gemini-2.x models are no longer available to new keys.
+    defaultTextModels: ["gemini-3.8-flash", "gemini-flash-latest"],
+    defaultVisionModels: ["gemini-3.8-flash", "gemini-flash-latest"],
     defaultSttModels: [],
     getApiKey: () => process.env.GEMINI_API_KEY || getLegacyKeyFor("gemini"),
   },
@@ -203,7 +205,7 @@ export function getConfiguredVisionChain(): string[] {
   if (process.env.OCR_PROVIDER && process.env.OCR_PROVIDER !== "mock") {
     return [process.env.OCR_PROVIDER.toLowerCase()];
   }
-  return ["gemini", "openrouter"];
+  return ["groq", "openrouter", "gemini"];
 }
 
 export function getVisionChain(): string[] {
