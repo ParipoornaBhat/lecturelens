@@ -12,8 +12,11 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { env } from "../env";
+import { CloudinaryStorage, type ByteRange } from "./cloudinary";
 
-/** Provider-agnostic object storage. Keys are opaque, unguessable paths â€“ never user input. */
+export { parseRange, type ByteRange } from "./cloudinary";
+
+/** Provider-agnostic object storage. Keys are opaque, unguessable paths – never user input. */
 export interface StorageDriver {
   readonly name: string;
   put(key: string, body: Buffer | Uint8Array, contentType: string): Promise<void>;
@@ -21,6 +24,11 @@ export interface StorageDriver {
   delete(key: string): Promise<void>;
   /** Short-lived URL a browser can fetch directly. Only issue after an authorization check. */
   signedUrl(key: string, opts: { expiresInSec: number; downloadName?: string; contentType?: string }): Promise<string>;
+}
+
+/** Drivers whose files are served by the app itself through /api/files (local disk, Cloudinary). */
+export interface StreamingDriver extends StorageDriver {
+  stream(key: string, range?: ByteRange | null): Promise<{ size: number; start: number; end: number; length: number; body: ReadableStream }>;
 }
 
 /* --------------------------------- Local --------------------------------- */
@@ -36,7 +44,16 @@ export function verifyLocalSignature(key: string, expires: number, signature: st
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-class LocalStorage implements StorageDriver {
+/** An expiring, HMAC-signed /api/files URL, checked by verifyLocalSignature before anything is served. */
+function appSignedUrl(key: string, opts: { expiresInSec: number; downloadName?: string }) {
+  const expires = Math.floor(Date.now() / 1000) + opts.expiresInSec;
+  const dl = opts.downloadName ?? "";
+  const qs = new URLSearchParams({ k: key, e: String(expires), s: sign(`${key}\n${expires}\n${dl}`) });
+  if (dl) qs.set("dl", dl);
+  return `/api/files?${qs.toString()}`;
+}
+
+class LocalStorage implements StreamingDriver {
   readonly name = "local";
   private root = path.resolve(env().LOCAL_STORAGE_DIR);
 
@@ -57,16 +74,19 @@ class LocalStorage implements StorageDriver {
     await rm(this.resolve(key), { force: true });
   }
   async signedUrl(key: string, opts: { expiresInSec: number; downloadName?: string }) {
-    const expires = Math.floor(Date.now() / 1000) + opts.expiresInSec;
-    const dl = opts.downloadName ?? "";
-    const qs = new URLSearchParams({ k: key, e: String(expires), s: sign(`${key}\n${expires}\n${dl}`) });
-    if (dl) qs.set("dl", dl);
-    return `/api/files?${qs.toString()}`;
+    return appSignedUrl(key, opts);
   }
-  async stream(key: string) {
+  async stream(key: string, range?: ByteRange | null) {
     const full = this.resolve(key);
     const info = await stat(full);
-    return { size: info.size, body: Readable.toWeb(createReadStream(full)) as ReadableStream };
+    const start = range?.start ?? 0;
+    const end = range?.end ?? info.size - 1;
+    const length = info.size === 0 ? 0 : end - start + 1;
+    const body =
+      info.size === 0
+        ? new ReadableStream({ start: (c) => c.close() })
+        : (Readable.toWeb(createReadStream(full, { start, end })) as ReadableStream);
+    return { size: info.size, start, end, length, body };
   }
 }
 
@@ -115,13 +135,57 @@ class S3Storage implements StorageDriver {
   }
 }
 
+/* ------------------------------- Cloudinary ------------------------------ */
+
+class CloudinaryDriver implements StreamingDriver {
+  readonly name = "cloudinary";
+  private store: CloudinaryStorage;
+  constructor() {
+    const e = env();
+    this.store = new CloudinaryStorage({
+      cloudName: e.CLOUDINARY_CLOUD_NAME!,
+      apiKey: e.CLOUDINARY_API_KEY!,
+      apiSecret: e.CLOUDINARY_API_SECRET!,
+      folder: e.CLOUDINARY_FOLDER,
+      maxPartBytes: e.CLOUDINARY_MAX_PART_BYTES,
+      maxObjectBytes: e.CLOUDINARY_MAX_OBJECT_BYTES,
+    });
+  }
+  put(key: string, body: Buffer | Uint8Array, contentType: string) {
+    return this.store.put(key, body, contentType);
+  }
+  getBuffer(key: string) {
+    return this.store.getBuffer(key);
+  }
+  delete(key: string) {
+    return this.store.delete(key);
+  }
+  // Files may be split into parts, so browsers fetch them through the app rather than from Cloudinary.
+  async signedUrl(key: string, opts: { expiresInSec: number; downloadName?: string }) {
+    return appSignedUrl(key, opts);
+  }
+  stream(key: string, range?: ByteRange | null) {
+    return this.store.stream(key, range);
+  }
+}
+
 let driver: StorageDriver | undefined;
 export function storage(): StorageDriver {
-  driver ??= env().STORAGE_DRIVER === "s3" ? new S3Storage() : new LocalStorage();
+  if (!driver) {
+    const kind = env().STORAGE_DRIVER;
+    driver = kind === "s3" ? new S3Storage() : kind === "cloudinary" ? new CloudinaryDriver() : new LocalStorage();
+  }
   return driver;
 }
 
-export function localStorageDriver(): LocalStorage | null {
+/** The active driver when the app serves files itself (local disk or Cloudinary); null for S3 presigned URLs. */
+export function streamingDriver(): StreamingDriver | null {
+  const s = storage();
+  return "stream" in s ? (s as StreamingDriver) : null;
+}
+
+/** @deprecated Use streamingDriver(). Kept for older call sites. */
+export function localStorageDriver(): StreamingDriver | null {
   const s = storage();
   return s instanceof LocalStorage ? s : null;
 }

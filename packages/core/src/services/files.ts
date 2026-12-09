@@ -31,20 +31,27 @@ export async function storeFile(
   const scope = input.lectureSessionId ? `lectures/${input.lectureSessionId}` : `institutions/${input.institutionId}`;
   const key = `${scope}/${input.kind}/${randomUUID()}.${input.extension.replace(/[^a-z0-9]/gi, "")}`;
   await storage().put(key, input.body, input.contentType);
-  const [row] = await (tx ?? db)
-    .insert(fileAssets)
-    .values({
-      institutionId: input.institutionId,
-      lectureSessionId: input.lectureSessionId ?? null,
-      kind: input.kind,
-      storageKey: key,
-      contentType: input.contentType,
-      sizeBytes: input.body.byteLength,
-      sha256,
-      originalName: input.originalName?.slice(0, 255) ?? null,
-      uploadedById: input.uploadedById ?? null,
-    })
-    .returning();
+  let row: typeof fileAssets.$inferSelect;
+  try {
+    [row] = await (tx ?? db)
+      .insert(fileAssets)
+      .values({
+        institutionId: input.institutionId,
+        lectureSessionId: input.lectureSessionId ?? null,
+        kind: input.kind,
+        storageKey: key,
+        contentType: input.contentType,
+        sizeBytes: input.body.byteLength,
+        sha256,
+        originalName: input.originalName?.slice(0, 255) ?? null,
+        uploadedById: input.uploadedById ?? null,
+      })
+      .returning();
+  } catch (err) {
+    // No database row means nothing can ever reference the object: remove it instead of leaving an orphan.
+    await storage().delete(key).catch(() => {});
+    throw err;
+  }
   await recordUsage(input.institutionId, { storageBytes: input.body.byteLength }, tx);
   return row;
 }

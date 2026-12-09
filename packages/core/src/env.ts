@@ -13,7 +13,7 @@ const schema = z
     AUTH_SECRET: z.string().min(32, "AUTH_SECRET must be at least 32 characters"),
     SESSION_TTL_DAYS: z.coerce.number().int().positive().default(14),
 
-    STORAGE_DRIVER: z.enum(["local", "s3"]).default("local"),
+    STORAGE_DRIVER: z.enum(["local", "s3", "cloudinary"]).default("local"),
     LOCAL_STORAGE_DIR: z.string().default("./storage"),
     OBJECT_STORAGE_ENDPOINT: z.string().optional(),
     OBJECT_STORAGE_REGION: z.string().default("us-east-1"),
@@ -21,6 +21,13 @@ const schema = z
     OBJECT_STORAGE_ACCESS_KEY: z.string().optional(),
     OBJECT_STORAGE_SECRET_KEY: z.string().optional(),
     OBJECT_STORAGE_FORCE_PATH_STYLE: z.stringbool().default(true),
+    CLOUDINARY_CLOUD_NAME: z.string().optional(),
+    CLOUDINARY_API_KEY: z.string().optional(),
+    CLOUDINARY_API_SECRET: z.string().optional(),
+    CLOUDINARY_FOLDER: z.string().default("lecturelens"),
+    // Free plan caps raw uploads at 10 MB, so files are split into parts below that.
+    CLOUDINARY_MAX_PART_BYTES: z.coerce.number().int().min(1_000_000).max(100_000_000).default(9_500_000),
+    CLOUDINARY_MAX_OBJECT_BYTES: z.coerce.number().int().positive().default(524_288_000),
 
     QUEUE_DRIVER: z.enum(["postgres", "bullmq"]).default("postgres"),
     REDIS_URL: z.string().optional(),
@@ -115,6 +122,11 @@ const schema = z
     if (env.STORAGE_DRIVER === "s3") {
       for (const key of ["OBJECT_STORAGE_BUCKET", "OBJECT_STORAGE_ACCESS_KEY", "OBJECT_STORAGE_SECRET_KEY"] as const) {
         if (!env[key]) ctx.addIssue({ code: "custom", path: [key], message: `${key} is required when STORAGE_DRIVER=s3` });
+      }
+    }
+    if (env.STORAGE_DRIVER === "cloudinary") {
+      for (const key of ["CLOUDINARY_CLOUD_NAME", "CLOUDINARY_API_KEY", "CLOUDINARY_API_SECRET"] as const) {
+        if (!env[key]) ctx.addIssue({ code: "custom", path: [key], message: `${key} is required when STORAGE_DRIVER=cloudinary` });
       }
     }
     if (env.QUEUE_DRIVER === "bullmq" && !env.REDIS_URL) {
