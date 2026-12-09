@@ -9,6 +9,7 @@
     "./schema": "./src/schema/index.ts",
     "./relations": "./src/relations.ts",
     "./migrate": "./src/migrate.ts",
+    "./plans": "./src/plans.ts",
     "./seed": "./src/seed.ts",
     "./seed-demo": "./src/seed-demo.ts"
   },

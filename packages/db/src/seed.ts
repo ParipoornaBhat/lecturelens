@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { randomBytes, randomUUID, scrypt as scryptCb } from "node:crypto";
 import { promisify } from "node:util";
 import { config } from "dotenv";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -18,6 +18,7 @@ config({ path: path.join(rootDir, process.env.NODE_ENV === "test" ? ".env.test" 
 
 import { closeDb, db } from "./index";
 import * as s from "./schema";
+import { DEFAULT_PLANS } from "./plans";
 
 export const SEED_PASSWORD = "Lecture123!";
 
@@ -116,41 +117,12 @@ export async function seed({ quiet = false } = {}) {
 
   const passwordHash = await hashPassword(SEED_PASSWORD);
 
-  // 1. Seed Pricing Plans (Free, Pro, Campus)
-  await db.insert(s.plans).values([
-    {
-      key: "free",
-      name: "Free Trial",
-      priceInrPaise: 0,
-      interval: "month",
-      seatLimit: 15,
-      aiMinutesLimit: 120,
-      features: ["Up to 15 students & teachers", "2 hours AI audio transcription/mo", "Basic summaries & quizzes", "Community support"],
-      isPublic: true,
-    },
-    {
-      key: "pro",
-      name: "Department Pro",
-      priceInrPaise: 499900, // ₹4,999/mo
-      interval: "month",
-      seatLimit: 150,
-      aiMinutesLimit: 1800,
-      features: ["Up to 150 students & faculty", "30 hours AI transcription/mo", "Smart board OCR & diagram reading", "FSRS Flashcards & spaced repetition", "HoD review & approval workflow", "Priority support"],
-      razorpayPlanId: "plan_demo_pro_monthly",
-      isPublic: true,
-    },
-    {
-      key: "campus",
-      name: "Campus Enterprise",
-      priceInrPaise: 1999900, // ₹19,999/mo
-      interval: "month",
-      seatLimit: 1500,
-      aiMinutesLimit: 15000,
-      features: ["Up to 1,500 active users", "250 hours transcription/mo", "Unlimited classes & branches", "LMS sync & custom exports", "Dedicated onboarding & SLA"],
-      razorpayPlanId: "plan_demo_campus_monthly",
-      isPublic: true,
-    },
-  ]).onConflictDoNothing({ target: s.plans.key });
+  // 1. Seed Pricing Plans (Free, Pro, Campus), with placeholder Razorpay plan ids for local demos
+  const demoRazorpayPlanIds: Record<string, string> = { pro: "plan_demo_pro_monthly", campus: "plan_demo_campus_monthly" };
+  await db
+    .insert(s.plans)
+    .values(DEFAULT_PLANS.map((p) => ({ ...p, razorpayPlanId: demoRazorpayPlanIds[p.key] ?? null })))
+    .onConflictDoNothing({ target: s.plans.key });
 
   // 2. Roles + default permissions
   let roleRows = await db
@@ -187,7 +159,8 @@ export async function seed({ quiet = false } = {}) {
       trialEndsAt,
       seatLimit: 150,
       aiMinutesLimit: 1800,
-      requireHodApproval: true,
+      // Teachers review and publish their own lectures. HoD sign-off is an optional policy, off by default.
+      requireHodApproval: false,
     })
     .returning();
 
@@ -233,8 +206,16 @@ export async function seed({ quiet = false } = {}) {
 
   // 4. Platform Owner (owner@lecturelens.dev)
   const owner = await person("Platform Owner", "admin", { title: "LectureLens Founder & SuperAdmin" }, "owner@lecturelens.dev");
-  // Grant platform.admin directly
-  await db.insert(s.rolePermissions).values({ roleId: roleId.admin, permission: "platform.admin" });
+  // Platform operators get their own role. Never grant platform.admin to the tenant "admin" role.
+  let [platformRole] = await db.select().from(s.roles).where(eq(s.roles.key, "platform_owner")).limit(1);
+  if (!platformRole) {
+    [platformRole] = await db
+      .insert(s.roles)
+      .values({ key: "platform_owner", name: "Platform owner", description: "Operates the LectureLens platform across all institutions.", isSystem: true })
+      .returning();
+  }
+  await db.insert(s.rolePermissions).values({ roleId: platformRole.id, permission: "platform.admin" }).onConflictDoNothing();
+  await db.insert(s.userRoles).values({ userId: owner.id, roleId: platformRole.id }).onConflictDoNothing();
 
   // 5. Institution Admin & HoD & Faculty
   const admin = await person("Meenakshi Rao", "admin", { title: "Academic Systems Administrator" }, "admin@lecturelens.dev");

@@ -168,6 +168,12 @@ export async function seedDemo({ quiet = false } = {}) {
     })))
     .returning();
   const roleId = Object.fromEntries(roleRows.map((r) => [r.key, r.id])) as Record<RoleKey, string>;
+  // Platform operators get their own role. Never grant platform.admin to the tenant "admin" role.
+  const [platformRole] = await db
+    .insert(s.roles)
+    .values({ key: "platform_owner", name: "Platform owner", description: "Operates the LectureLens platform across all institutions.", isSystem: true })
+    .returning();
+  await db.insert(s.rolePermissions).values({ roleId: platformRole.id, permission: "platform.admin" });
 
   await db.insert(s.rolePermissions).values(
     (Object.keys(DEFAULT_ROLE_PERMISSIONS) as RoleKey[]).flatMap((k) =>
@@ -188,7 +194,8 @@ export async function seedDemo({ quiet = false } = {}) {
       trialEndsAt,
       seatLimit: 150,
       aiMinutesLimit: 1800,
-      requireHodApproval: true,
+      // Teachers review and publish their own lectures. HoD sign-off is an optional policy, off by default.
+      requireHodApproval: false,
     })
     .returning();
 
@@ -234,10 +241,12 @@ export async function seedDemo({ quiet = false } = {}) {
 
   // 6. Users: Owner, Admin, HoD, 2 Teachers
   const owner = await person("Platform Owner", "admin", { title: "LectureLens SuperAdmin" }, "owner@lecturelens.dev");
-  await db.insert(s.rolePermissions).values({ roleId: roleId.admin, permission: "platform.admin" });
+  await db.insert(s.userRoles).values({ userId: owner.id, roleId: platformRole.id });
 
   const admin = await person("Dr. Meenakshi Rao", "admin", { title: "Academic Systems Administrator" }, "admin@lecturelens.dev");
   const hod = await person("Dr. Suresh Kumar", "hod", { title: "Professor & Head of Department", departmentId: mech.id }, "hod@lecturelens.dev");
+  // Every branch has its own HoD, since HoDs may only approve lectures from their own branch.
+  await person("Dr. Anita Desai", "hod", { title: "Professor & Head of Department", departmentId: cse.id }, "hod.cse@lecturelens.dev");
   const rajesh = await person("Prof. Rajesh Sharma", "faculty", { title: "Professor of Physics & Mechanics", departmentId: mech.id }, "rajesh.sharma@lecturelens.dev");
   const priya = await person("Priya Sharma", "faculty", { title: "Associate Professor", departmentId: cse.id }, "priya.sharma@lecturelens.dev");
   const rahul = await person("Rahul Verma", "faculty", { title: "Assistant Professor", departmentId: ece.id }, "rahul.verma@lecturelens.dev");
@@ -691,7 +700,7 @@ export async function seedDemo({ quiet = false } = {}) {
     {
       noteId: notes.id,
       position: 1,
-      kind: "definition",
+      kind: "structured",
       heading: "1. First Law: The Principle of Inertia",
       bodyMarkdown: `An object at rest remains at rest, and an object in motion continues in uniform motion in a straight line, unless acted upon by a net external force.
 $$\\sum \\vec{F} = 0 \\implies \\vec{a} = 0 \\implies \\vec{v} = \\text{constant}$$
@@ -703,7 +712,7 @@ $$\\sum \\vec{F} = 0 \\implies \\vec{a} = 0 \\implies \\vec{v} = \\text{constant
     {
       noteId: notes.id,
       position: 2,
-      kind: "equation",
+      kind: "structured",
       heading: "2. Second Law: Force, Mass & Acceleration",
       bodyMarkdown: `The rate of change of momentum is directly proportional to the impressed net force:
 $$\\vec{F}_{\\text{net}} = \\frac{d\\vec{p}}{dt} = m \\frac{d\\vec{v}}{dt} = m\\vec{a}$$
@@ -720,7 +729,7 @@ In Cartesian coordinate components:
     {
       noteId: notes.id,
       position: 3,
-      kind: "example",
+      kind: "detailed",
       heading: "3. Free Body Diagram (FBD) Analysis",
       bodyMarkdown: `From the teacher's whiteboard diagram:
 For a block of mass $m$ pulled horizontally on a flat surface with friction:
@@ -737,7 +746,7 @@ For a block of mass $m$ pulled horizontally on a flat surface with friction:
     {
       noteId: notes.id,
       position: 4,
-      kind: "topic",
+      kind: "structured",
       heading: "4. Third Law: Action-Reaction Pairs",
       bodyMarkdown: `Whenever object $A$ exerts a force on object $B$, object $B$ exerts an equal and opposite force on object $A$:
 $$\\vec{F}_{A \\to B} = -\\vec{F}_{B \\to A}$$
@@ -988,6 +997,51 @@ $$\\vec{F}_{A \\to B} = -\\vec{F}_{B \\to A}$$
     background: "plain",
   });
   await db.update(s.lectureSessions).set({ activePageId: draftPageId }).where(sql`id = ${draftLecture.id}`);
+
+  // 12. Ended CS lecture ready for review and send: "Binary Search Trees"
+  const bstStart = new Date(Date.now() - 2 * 24 * 3600_000);
+  const bstEnd = new Date(bstStart.getTime() + 20 * 60_000);
+  const [bstLecture] = await db
+    .insert(s.lectureSessions)
+    .values({
+      offeringId: csOffering.id,
+      unitId: csUnits[2].id,
+      facultyId: priya.id,
+      title: "Binary Search Trees",
+      topic: "BST property, search, insert and delete",
+      objectives: ["State the BST ordering property", "Search and insert in O(h) time", "Explain why balance matters"],
+      status: "ended",
+      startedAt: bstStart,
+      endedAt: bstEnd,
+      activeMs: 20 * 60_000,
+      consentConfirmedAt: bstStart,
+      consentConfirmedById: priya.id,
+      language: "en",
+    })
+    .returning();
+  const bstPageId = randomUUID();
+  await db.insert(s.whiteboardPages).values({ id: bstPageId, sessionId: bstLecture.id, position: 0, title: "Page 1", background: "plain" });
+  await db.update(s.lectureSessions).set({ activePageId: bstPageId }).where(sql`id = ${bstLecture.id}`);
+  const bstSegments: [number, number, string][] = [
+      [0, 15000, "A binary search tree keeps every left descendant smaller than its node and every right descendant larger."],
+      [15500, 40000, "To search, compare the key with the current node and go left or right. Each step discards half the remaining tree when it is balanced."],
+      [40500, 70000, "Insertion follows the same path and attaches the new key at the empty spot. If the tree becomes skewed, the height grows and operations slow to linear time."],
+  ];
+  await db.insert(s.transcriptSegments).values(
+    bstSegments.map(([startMs, endMs, text], i) => ({
+      sessionId: bstLecture.id,
+      clientId: `demo-bst-seg-${i}`,
+      startMs,
+      endMs,
+      rawText: text,
+      correctedText: text,
+      status: "processed" as const,
+      source: "provider" as const,
+      provider: "groq-whisper",
+      speakerLabel: "Dr. Priya Sharma",
+      confidence: 0.98,
+    })),
+  );
 
   // System settings
   await db.insert(s.systemSettings).values([
