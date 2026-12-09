@@ -155,7 +155,7 @@ export function LectureView({ view, token }: { view: View; token?: string }) {
 
       {/* Sticky Tab Navigation Bar */}
       <nav className="sticky top-0 z-30 border-b border-border/80 bg-background/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-4xl items-center gap-1.5 overflow-x-auto px-4 py-2.5 text-sm">
+        <div role="tablist" aria-label="Study sections" className="mx-auto flex max-w-4xl items-center gap-1.5 overflow-x-auto px-4 py-2.5 text-sm">
           {[
             { id: "replay" as const, label: "Replay", icon: Play },
             { id: "notes" as const, label: "Notes", icon: BookOpenText },
@@ -170,6 +170,11 @@ export function LectureView({ view, token }: { view: View; token?: string }) {
           ].map(({ id, label, icon: Icon }) => (
             <button
               key={id}
+              type="button"
+              role="tab"
+              id={`study-tab-${id}`}
+              aria-selected={activeTab === id}
+              aria-controls="study-panel"
               onClick={() => setActiveTab(id)}
               className={cn(
                 "flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 font-medium transition-all",
@@ -186,7 +191,7 @@ export function LectureView({ view, token }: { view: View; token?: string }) {
       </nav>
 
       {/* Main Study Hub Tabs Content */}
-      <main className="mx-auto max-w-4xl px-4 py-8 md:px-6">
+      <main id="study-panel" role="tabpanel" aria-labelledby={`study-tab-${activeTab}`} className="mx-auto max-w-4xl px-4 py-8 md:px-6">
         {view.recap && (
           <section className="mb-8 rounded-2xl border border-primary/20 bg-accent/30 p-5 shadow-xs">
             <p className="text-xs font-semibold tracking-wider text-accent-foreground uppercase mb-1">
@@ -1113,7 +1118,7 @@ function AskAiTab({
       </div>
 
       {/* Chat Messages Log */}
-      <div className="min-h-72 max-h-[500px] overflow-y-auto space-y-4 rounded-2xl border bg-card/50 p-4 shadow-xs">
+      <div role="log" aria-live="polite" aria-label="Conversation" className="min-h-72 max-h-[500px] overflow-y-auto space-y-4 rounded-2xl border bg-card/50 p-4 shadow-xs">
         {messages.length === 0 ? (
           <div className="py-16 text-center text-xs text-muted-foreground">
             <Bot className="mx-auto size-8 text-primary/70 mb-2" />
@@ -1182,6 +1187,7 @@ function AskAiTab({
         />
         <Button
           onClick={ask}
+          aria-label="Send question"
           disabled={disabled || busy || input.trim().length < 3}
           className="h-auto px-5 rounded-xl font-medium"
         >
