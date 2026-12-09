@@ -53,3 +53,6 @@ next-env.d.ts
 /demo/output/core-master-audio.mp3
 
 
+
+# Local file storage and test output (not source code)
+/apps/lecturelens-data/
