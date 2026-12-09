@@ -1,11 +1,10 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import Link from "next/link";
 import { Check, Sparkles } from "lucide-react";
 import { eq } from "drizzle-orm";
 
-// Plans come from the database, so this page must render per request, not during the build.
-export const dynamic = "force-dynamic";
 import { db } from "@/db";
 import { plans as plansTable } from "@/db/schema";
 import { buttonVariants } from "@/components/ui/button";
@@ -81,6 +80,8 @@ export default function PricingPage() {
 }
 
 async function PricingContent() {
+  // Plans come from the database: wait for the request so this never runs during the build.
+  await connection();
   let plans = await db.select().from(plansTable).where(eq(plansTable.isPublic, true)).orderBy(plansTable.priceInrPaise);
 
   if (plans.length === 0) {
