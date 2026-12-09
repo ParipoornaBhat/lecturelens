@@ -11,7 +11,7 @@ import {
   FileText,
   Layers,
   ListChecks,
-  Loader2,
+  Loader2,
   PenLine,
   RefreshCw,
   Send,
@@ -563,7 +563,8 @@ function QuizSettings({ lectureId, quiz, canEdit }: { lectureId: string; quiz: N
 /* ---------------------------------- Board ---------------------------------- */
 
 function BoardTab({ lectureId, extractions, canEdit }: { lectureId: string; extractions: ReviewContent["extractions"]; canEdit: boolean }) {
-  const pending = extractions.filter((e) => e.needsReview || e.provider === "handwriting-pending");
+  // needsReview is already false once the teacher approved or described the page (same rule as the send gate).
+  const pending = extractions.filter((e) => e.needsReview);
   const done = extractions.filter((e) => !pending.includes(e));
   return (
     <div className="grid gap-4">

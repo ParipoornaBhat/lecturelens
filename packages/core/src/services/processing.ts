@@ -147,7 +147,7 @@ export async function runProcessingJob(jobId: string, ctx: { attempt: number; ma
 
   const pending = steps.filter((s) => s.status !== "completed" && s.status !== "skipped");
   // Notes, quiz and study aids only read the lecture, so hosted models can write them concurrently
-  // (â‰ˆ3Ã— faster). A local model on one GPU gains nothing from that, so it runs them in order.
+  // (≈3× faster). A local model on one GPU gains nothing from that, so it runs them in order.
   const concurrent = generators().parallel === true;
   for (let i = 0; i < pending.length; ) {
     let group = [pending[i]];
@@ -195,7 +195,7 @@ export async function runProcessingJob(jobId: string, ctx: { attempt: number; ma
       if (finalAttempt) {
         await db.update(processingJobs).set({ status: "failed", error: `${STEP_LABEL[step.key]}: ${message}`.slice(0, 1000) }).where(eq(processingJobs.id, jobId));
         if (job.kind === "end_of_lecture") await db.update(lectureSessions).set({ status: "ended" }).where(eq(lectureSessions.id, job.sessionId));
-        await notifyFaculty(job.sessionId, "Processing needs attention", `â€œ${STEP_LABEL[step.key]}â€ failed: ${message.slice(0, 140)}. You can retry from the lecture page.`);
+        await notifyFaculty(job.sessionId, "Processing needs attention", `“${STEP_LABEL[step.key]}” failed: ${message.slice(0, 140)}. You can retry from the lecture page.`);
         log.error("processing step failed", { jobId, step: step.key, err });
         throw Object.assign(new Error(message), { permanent: true });
       }
@@ -249,7 +249,7 @@ async function verifyCapture(lectureId: string) {
 }
 
 /**
- * Whiteboard â†’ text. Typed text objects are exact. Handwriting and blackboard photos are read by the
+ * Whiteboard → text. Typed text objects are exact. Handwriting and blackboard photos are read by the
  * OCR vision model (OCR_PROVIDER) and always marked for faculty review; without OCR, or when it
  * fails, those pages are flagged for faculty to describe instead of guessing.
  */
@@ -318,8 +318,8 @@ async function extractBoard(lectureId: string) {
         provider: "handwriting-pending",
         kind: "diagram",
         content: p.isPhoto
-          ? `Board photo on page ${p.position + 1} â€” type what's written so it can be used in the notes${ocrEnabled() ? " (automatic reading failed)" : ""}.`
-          : `Handwritten content on board page ${p.position + 1} (${strokes} strokes) â€” add a description so it can be used in the notes.`,
+          ? `Board photo on page ${p.position + 1} — type what's written so it can be used in the notes${ocrEnabled() ? " (automatic reading failed)" : ""}.`
+          : `Handwritten content on board page ${p.position + 1} (${strokes} strokes) — add a description so it can be used in the notes.`,
         confidence: 0,
         needsReview: true,
       });
@@ -381,6 +381,9 @@ async function generateNotes(lectureId: string, stepId: string, src: LectureSour
     if (queued) throw new Waiting(`Transcribing ${queued} audio chunk${queued === 1 ? "" : "s"} first`);
     const [{ pending }] = await db.select({ pending: sql<number>`count(*)::int` }).from(lectureAudioChunks).where(and(eq(lectureAudioChunks.sessionId, lectureId), inArray(lectureAudioChunks.status, ["received", "transcribing"])));
     if (pending) throw new Waiting(`Waiting for ${pending} audio chunk${pending === 1 ? "" : "s"} to finish transcribing`);
+    // Right after a lecture ends, its last audio chunk can still be uploading: wait for it instead of failing.
+    const [ended] = await db.select({ endedAt: lectureSessions.endedAt }).from(lectureSessions).where(eq(lectureSessions.id, lectureId));
+    if (ended?.endedAt && Date.now() - ended.endedAt.getTime() < 120_000) throw new Waiting("Waiting for the last audio upload to arrive");
     throw Object.assign(new Error("There's no transcript, slide text or board text to build notes from. Configure speech-to-text or use the browser fallback, then regenerate."), { retryable: false });
   }
   const started = Date.now();
@@ -451,7 +454,7 @@ async function generateQuiz(lectureId: string, stepId: string, src: LectureSourc
       if (existing) await tx.update(quizSets).set({ status: "archived" }).where(eq(quizSets.id, existing.id));
       const [q] = await tx
         .insert(quizSets)
-        .values({ sessionId: lectureId, offeringId: lecture.offeringId, title: `Practice quiz Â· ${src.title}`, isRequired: existing?.isRequired ?? false, generationConfig: { runId: run.id, provider: meta.provider } })
+        .values({ sessionId: lectureId, offeringId: lecture.offeringId, title: `Practice quiz · ${src.title}`, isRequired: existing?.isRequired ?? false, generationConfig: { runId: run.id, provider: meta.provider } })
         .returning();
       quizId = q.id;
     }
@@ -521,8 +524,8 @@ export function questionFlags(q: { type: string; prompt: string; explanation: st
   if (q.type === "short_answer" && !q.accepted.length) flags.push("Short answer needs key points for marking");
   if (new Set(q.options.map((o) => o.text.trim().toLowerCase())).size !== q.options.length) flags.push("Duplicate options");
   if (!q.explanation?.trim()) flags.push("Missing explanation");
-  if (!q.sourceCount) flags.push("No source reference â€” check it was taught");
-  if (/\b(not|never|except)\b/i.test(q.prompt) && q.type === "mcq_single") flags.push("Negative wording â€” check it isn't a trick question");
+  if (!q.sourceCount) flags.push("No source reference — check it was taught");
+  if (/\b(not|never|except)\b/i.test(q.prompt) && q.type === "mcq_single") flags.push("Negative wording — check it isn't a trick question");
   return flags;
 }
 

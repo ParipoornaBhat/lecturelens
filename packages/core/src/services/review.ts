@@ -82,7 +82,7 @@ export async function updateSection(user: AuthUser, lectureId: string, sectionId
       .where(and(eq(noteSections.id, sectionId), eq(lectureNotes.sessionId, lectureId)));
     if (!row) throw new AppError("NOT_FOUND", "Section not found");
     const all = await tx.select().from(noteSections).where(eq(noteSections.noteId, row.note.id)).orderBy(asc(noteSections.position));
-    await tx.insert(noteRevisions).values({ noteId: row.note.id, revision: row.note.revision, snapshot: all, summary: `Edited â€œ${row.s.heading}â€`, editedById: user.id }).onConflictDoNothing();
+    await tx.insert(noteRevisions).values({ noteId: row.note.id, revision: row.note.revision, snapshot: all, summary: `Edited “${row.s.heading}”`, editedById: user.id }).onConflictDoNothing();
     await tx.update(lectureNotes).set({ revision: row.note.revision + 1 }).where(eq(lectureNotes.id, row.note.id));
     const [updated] = await tx.update(noteSections).set({ heading: input.heading, bodyMarkdown: input.body, needsReview: false }).where(eq(noteSections.id, sectionId)).returning();
     return updated;

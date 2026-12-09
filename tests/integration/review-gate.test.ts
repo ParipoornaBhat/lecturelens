@@ -3,7 +3,9 @@ import { eq, isNull } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeDb, db } from "@lecturelens/db";
 import {
+  courseOfferings,
   courses,
+  departments,
   institutions,
   lectureNotes,
   lectureSessions,
@@ -45,7 +47,8 @@ beforeAll(async () => {
   const [course] = await db
     .select({ deptId: courses.departmentId })
     .from(lectureSessions)
-    .innerJoin(courses, eq(courses.id, lectureSessions.subjectId))
+    .innerJoin(courseOfferings, eq(courseOfferings.id, lectureSessions.offeringId))
+    .innerJoin(courses, eq(courses.id, courseOfferings.courseId))
     .where(eq(lectureSessions.id, seeded.sampleLectureId));
 
   const [hodRole] = await db.select().from(roles).where(eq(roles.key, "hod"));
@@ -237,6 +240,22 @@ describe("Review Gate & HoD Approval workflow", () => {
       .from(lectureSessions)
       .where(eq(lectureSessions.id, seeded.sampleLectureId));
     expect(finalSession.status).toBe("published");
+  });
+
+  it("stops a HoD from approving or returning another branch's lecture", async () => {
+    const [hodRole] = await db.select().from(roles).where(eq(roles.key, "hod"));
+    const [otherDept] = await db
+      .insert(departments)
+      .values({ institutionId: priya.institutionId, name: "Other Branch", code: `OTH${randomUUID().slice(0, 4)}` })
+      .returning();
+    const email = `hod.other.${randomUUID().slice(0, 6)}@lecturelens.dev`;
+    const [u] = await db.insert(users).values({ institutionId: priya.institutionId, email }).returning();
+    await db.insert(userProfiles).values({ userId: u.id, displayName: "Other Branch HoD", departmentId: otherDept.id });
+    await db.insert(userRoles).values({ userId: u.id, roleId: hodRole.id });
+    const otherHod = await asUser(email);
+
+    await expect(approveLecture(otherHod, seeded.sampleLectureId, "Not my branch")).rejects.toThrow(/own branch/);
+    await expect(returnLecture(otherHod, seeded.sampleLectureId, "Not my branch")).rejects.toThrow(/own branch/);
   });
 
   it("enforces that students see published lectures only", async () => {

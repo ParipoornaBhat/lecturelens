@@ -31,6 +31,7 @@ import { env } from "../env";
 import { formatDate, formatDuration } from "../format";
 import { audit } from "../audit";
 import { AppError } from "../errors";
+import { assertDepartmentScope } from "../authz";
 import { emailLayout, enqueueEmailDelivery, escapeHtml, queueEmail } from "./mail";
 
 export const hashLinkToken = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -663,6 +664,8 @@ export async function approveLecture(user: AuthUser, lectureId: string, comment?
 
   if (!lecture) throw new AppError("NOT_FOUND", "Lecture not found");
   if (lecture.institutionId !== user.institutionId) throw new AppError("FORBIDDEN", "Access denied");
+  // HoDs may only approve or return lectures from their own branch.
+  await assertDepartmentScope(user, lecture.departmentId);
 
   const [note] = await db
     .select()
@@ -731,6 +734,7 @@ export async function returnLecture(user: AuthUser, lectureId: string, comment: 
       title: courses.title,
       facultyId: lectureSessions.facultyId,
       institutionId: courses.institutionId,
+      departmentId: courses.departmentId,
     })
     .from(lectureSessions)
     .innerJoin(courseOfferings, eq(courseOfferings.id, lectureSessions.offeringId))
@@ -739,6 +743,8 @@ export async function returnLecture(user: AuthUser, lectureId: string, comment: 
 
   if (!lecture) throw new AppError("NOT_FOUND", "Lecture not found");
   if (lecture.institutionId !== user.institutionId) throw new AppError("FORBIDDEN", "Access denied");
+  // HoDs may only approve or return lectures from their own branch.
+  await assertDepartmentScope(user, lecture.departmentId);
 
   await db.transaction(async (tx) => {
     await tx
