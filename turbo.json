@@ -74,7 +74,13 @@
         "MAX_DECK_BYTES",
         "MAX_SNAPSHOT_BYTES",
         "MAX_LECTURE_MINUTES",
-        "MAX_BOARD_PAGES"
+        "MAX_BOARD_PAGES",
+        "LLM_BASE_URL",
+        "LLM_MODEL",
+        "OCR_BASE_URL",
+        "OCR_MODEL",
+        "OPENAI_COMPATIBLE_TEXT_MODELS",
+        "OPENAI_COMPATIBLE_VISION_MODELS"
       ]
     },
     "dev": {
