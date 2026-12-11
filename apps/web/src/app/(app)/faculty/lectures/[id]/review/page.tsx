@@ -48,9 +48,9 @@ async function Review({ params }: { params: PageProps<"/faculty/lectures/[id]/re
       sentCount={sent}
       gate={gate}
       permissions={{
-        editNotes: !user.impersonator && (!!isOwner || !!membership?.canReviewNotes),
-        editQuiz: !user.impersonator && (!!isOwner || !!membership?.canReviewQuizzes),
-        publish: !user.impersonator && !!isOwner && can(user, "content.publish"),
+        editNotes: (!!isOwner || !!membership?.canReviewNotes),
+        editQuiz: (!!isOwner || !!membership?.canReviewQuizzes),
+        publish: !!isOwner && can(user, "content.publish"),
       }}
     />
   );

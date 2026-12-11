@@ -37,7 +37,7 @@ async function Overview({ params }: { params: PageProps<"/faculty/lectures/[id]"
     if (e instanceof AppError && e.code === "NOT_FOUND") notFound();
     throw e;
   });
-  const canCapture = can(user, "lectures.capture") && !user.impersonator && lecture.facultyId === user.id;
+  const canCapture = can(user, "lectures.capture") && lecture.facultyId === user.id;
   const [[course], summary, snapshots, timeline, job] = await Promise.all([
     db
       .select({ code: courses.code, title: courses.title, section: courseOfferings.section, unit: courseUnits.title })

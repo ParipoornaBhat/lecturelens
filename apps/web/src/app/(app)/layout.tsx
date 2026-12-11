@@ -31,7 +31,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
         email: user.email,
         title: user.title,
         roleLabel: user.roleNames.join(" · ") || "No role",
-        canCapture: can(user, "lectures.capture") && primaryRole !== "admin" && !user.impersonator,
+        canCapture: can(user, "lectures.capture") && primaryRole !== "admin",
         impersonatorName: user.impersonator?.name ?? null,
       }}
       nav={navFor(user.roles, user.permissions)}

@@ -66,7 +66,7 @@ async function Roles() {
         </table>
       </div>
       <p className="mt-3 text-xs text-muted-foreground">
-        Tip: grant <span className="font-mono">users.impersonate</span> sparingly. “View as” sessions are read-only, last 60 minutes, can&apos;t target administrators, and are recorded in the audit log.
+        Tip: grant <span className="font-mono">users.impersonate</span> sparingly. “View as” sessions use the user’s own permissions, last 60 minutes, can&apos;t target administrators, and are recorded in the audit log.
       </p>
     </>
   );

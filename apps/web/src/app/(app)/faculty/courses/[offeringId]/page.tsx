@@ -28,7 +28,7 @@ async function Course({ params }: { params: PageProps<"/faculty/courses/[offerin
   });
   const lectures = await listLecturesForStaff(user, { offeringId, pageSize: 100 });
   const minutes = lectures.rows.reduce((a, l) => a + l.activeMs, 0);
-  const canCapture = can(user, "lectures.capture") && o.myRole !== "ta" && !user.impersonator;
+  const canCapture = can(user, "lectures.capture") && o.myRole !== "ta";
 
   return (
     <>

@@ -20,7 +20,7 @@ async function PortalLecture({ params }: { params: PageProps<"/student/lectures/
   const access = { lectureId: id, studentId: user.id, via: "portal" as const };
   try {
     const view = await getStudentLecture(access);
-    if (!user.impersonator) await recordView(access);
+    await recordView(access);
     return <LectureView view={view} />;
   } catch (err) {
     if (err instanceof AppError) notFound();

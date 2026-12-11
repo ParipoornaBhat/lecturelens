@@ -32,7 +32,7 @@ async function Settings() {
         <SectionCard title="Password" description="Changing your password signs out your other devices.">
           <PasswordForm />
         </SectionCard>
-        <SectionCard title="Active sessions" description="Devices currently signed in to your account." actions={devices.length > 1 && !user.impersonator ? <SignOutOthers /> : undefined} bodyClassName="p-0">
+        <SectionCard title="Active sessions" description="Devices currently signed in to your account." actions={devices.length > 1 ? <SignOutOthers /> : undefined} bodyClassName="p-0">
           <ul className="divide-y">
             {devices.map((d) => (
               <li key={d.id} className="px-5 py-3 text-sm">

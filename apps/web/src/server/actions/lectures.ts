@@ -9,7 +9,6 @@ import { createLecture } from "../services/lectures";
 
 export async function createLectureAction(_p: ActionResult | undefined, form: FormData): Promise<ActionResult> {
   const user = await requireApiUser();
-  if (user.impersonator) return { ok: false, error: "Changes are disabled while viewing as another user." };
   const raw = Object.fromEntries(form);
   const parsed = createLectureSchema.safeParse({
     ...raw,

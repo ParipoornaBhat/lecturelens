@@ -11,7 +11,7 @@ export const PERMISSIONS = {
   "institution.manage": "Manage departments, programmes, academic years and semesters",
   "classes.manage": "Manage branches, divisions, class groups and student allocations",
   "users.manage": "Create, edit and suspend user accounts",
-  "users.impersonate": "View the portal as another (non-admin) user, read-only, for support",
+  "users.impersonate": "View the portal as another (non-admin) user, with their exact permissions, for support",
   "billing.manage": "Manage institution subscription, plans and invoices",
   "roles.manage": "Edit role permissions",
   "courses.manage": "Create and edit any course and offering",

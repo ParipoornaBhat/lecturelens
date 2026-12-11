@@ -39,7 +39,7 @@ async function Lectures({ searchParams }: { searchParams: PageProps<"/faculty/le
   const unitRows = await unitsForOfferings([...new Set(res.rows.map((r) => r.offeringId))]);
   const units: Record<string, { id: string; title: string }[]> = {};
   for (const u of unitRows) (units[u.offeringId] ??= []).push({ id: u.unitId, title: u.title });
-  const canCapture = user.permissions.includes("lectures.capture") && !user.impersonator;
+  const canCapture = user.permissions.includes("lectures.capture");
   const rows = res.rows.map((r) => ({ ...r, canManage: canCapture && r.facultyId === user.id }));
   const pages = Math.max(1, Math.ceil(res.total / res.pageSize));
   const qs = (p: number) => `?${new URLSearchParams({ ...Object.fromEntries(Object.entries({ offering: filters.offeringId, status: filters.status, semester: filters.semesterId, q: filters.q }).filter(([, v]) => v) as [string, string][]), page: String(p) })}`;
@@ -50,7 +50,7 @@ async function Lectures({ searchParams }: { searchParams: PageProps<"/faculty/le
         title="Lectures"
         description={`${res.total} lecture${res.total === 1 ? "" : "s"} across your courses.`}
         actions={
-          user.permissions.includes("lectures.capture") && !user.impersonator && (
+          user.permissions.includes("lectures.capture") && (
             <Link href="/faculty/lectures/new" className={buttonVariants({ size: "lg", className: "h-10" })}><Plus /> New lecture</Link>
           )
         }

@@ -154,7 +154,6 @@ export async function resetPasswordAction(_prev: ActionResult | undefined, form:
 export async function updateProfileAction(_prev: ActionResult | undefined, form: FormData): Promise<ActionResult> {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-  if (user.impersonator) return { ok: false, error: "Changes are disabled while viewing as another user." };
   const parsed = z
     .object({ displayName: z.string().trim().min(2, "Enter your name").max(120), title: z.string().trim().max(120).optional() })
     .safeParse(Object.fromEntries(form));
@@ -169,7 +168,6 @@ export async function updateProfileAction(_prev: ActionResult | undefined, form:
 export async function changePasswordAction(_prev: ActionResult | undefined, form: FormData): Promise<ActionResult> {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-  if (user.impersonator) return { ok: false, error: "Changes are disabled while viewing as another user." };
   const parsed = z
     .object({
       current: z.string().min(1, "Enter your current password"),

@@ -393,7 +393,7 @@ export function UserRowActions({
             <DialogDescription>Use this to troubleshoot what someone sees. Their data stays protected:</DialogDescription>
           </DialogHeader>
           <ul className="grid gap-1.5 text-sm text-muted-foreground">
-            <li>• Read-only — nothing can be created, changed or recorded.</li>
+            <li>• Works exactly like the user&apos;s own login, with their permissions.</li>
             <li>• Ends automatically after 60 minutes.</li>
             <li>• Start and end are recorded in the audit log.</li>
           </ul>

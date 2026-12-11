@@ -54,7 +54,7 @@ async function Dashboard() {
         title={`Good to see you, ${firstName}`}
         description="Capture lectures, review AI drafts before students see them, and manage your courses."
         actions={
-          user.permissions.includes("lectures.capture") && !user.impersonator && (
+          user.permissions.includes("lectures.capture") && (
             <Link
               href="/faculty/lectures/new"
               className={buttonVariants({ size: "lg", className: "h-10 px-4 rounded-xl shadow-xs font-medium" })}

@@ -74,11 +74,9 @@ export function assertPermission(user: AuthUser, permission: Permission) {
   if (!can(user, permission)) throw forbidden();
 }
 
-/** "View as" sessions are strictly read-only: block every state-changing operation. */
-export function assertNotImpersonating(user: AuthUser) {
-  if (user.impersonator) {
-    throw new AppError("FORBIDDEN", `You're viewing as ${user.displayName}. Changes are disabled — return to your own account to make changes.`);
-  }
+/** Kept for call sites; impersonated sessions are no longer restricted. */
+export function assertNotImpersonating(_user: AuthUser) {
+  // Impersonated sessions behave exactly like the user's own login, so there is no read-only mode.
 }
 
 export type StaffMembership = { role: "lead" | "faculty" | "ta"; canReviewNotes: boolean; canReviewQuizzes: boolean };

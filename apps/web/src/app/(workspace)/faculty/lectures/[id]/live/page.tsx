@@ -32,7 +32,7 @@ async function Workspace({ params }: { params: PageProps<"/faculty/lectures/[id]
     throw e;
   });
   const membership = await getStaffMembership(user.id, lecture.offeringId);
-  const canCapture = !user.impersonator && can(user, "lectures.capture") && (lecture.facultyId === user.id || (!!membership && membership.role !== "ta"));
+  const canCapture = can(user, "lectures.capture") && (lecture.facultyId === user.id || (!!membership && membership.role !== "ta"));
   const [[course], board] = await Promise.all([
     db
       .select({ code: courses.code, title: courses.title, section: courseOfferings.section })
@@ -59,7 +59,7 @@ async function Workspace({ params }: { params: PageProps<"/faculty/lectures/[id]
         activePageId: lecture.activePageId,
       }}
       canCapture={canCapture}
-      canReview={!user.impersonator && (canCapture || !!membership?.canReviewNotes)}
+      canReview={(canCapture || !!membership?.canReviewNotes)}
       sttProvider={{ name: stt.name, isMock: stt.isMock }}
     />
     </>

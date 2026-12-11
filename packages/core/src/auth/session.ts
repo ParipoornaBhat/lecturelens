@@ -23,7 +23,7 @@ export type AuthUser = {
   roles: string[];
   roleNames: string[];
   permissions: Permission[];
-  /** Present while an administrator is viewing the portal as this user. Such sessions are read-only. */
+  /** Present while an administrator is viewing the portal as this user. Such sessions have the user's own permissions. */
   impersonator: { id: string; name: string } | null;
 };
 

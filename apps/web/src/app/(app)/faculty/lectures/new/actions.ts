@@ -16,9 +16,6 @@ export async function createLectureForUploadAction(data: {
   scheduledAt?: string;
 }): Promise<{ ok: true; id: string } | { ok: false; error: string; fieldErrors?: Record<string, string[]> }> {
   const user = await requireApiUser();
-  if (user.impersonator) {
-    return { ok: false, error: "Changes are disabled while viewing as another user." };
-  }
 
   const parsed = createLectureSchema.safeParse({
     ...data,

@@ -60,7 +60,7 @@ async function Results({ params }: { params: PageProps<"/faculty/lectures/[id]/r
               description="Every question asked about this lecture — a direct view of what's confusing."
               bodyClassName="p-0"
             >
-              <QuestionReplies lectureId={lecture.id} questions={r.questions} canReply={!user.impersonator} />
+              <QuestionReplies lectureId={lecture.id} questions={r.questions} canReply />
             </SectionCard>
           </div>
         </div>

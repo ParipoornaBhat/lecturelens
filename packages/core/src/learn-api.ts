@@ -30,7 +30,6 @@ export function learnHandler<P extends { lectureId: string }>(handler: (args: { 
         if (user && !["GET", "HEAD"].includes(req.method)) {
           const origin = req.headers.get("origin");
           if (!origin || ![new URL(env().APP_URL).origin, req.nextUrl.origin].includes(origin)) throw new AppError("FORBIDDEN", "Cross-origin request rejected");
-          if (user.impersonator) throw new AppError("FORBIDDEN", "Changes are disabled while viewing as another user.");
         }
         if (user?.permissions.includes("learning.access")) access = { lectureId: params.lectureId, studentId: user.id, via: "portal" };
       }

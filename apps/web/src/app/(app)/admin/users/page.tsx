@@ -63,7 +63,7 @@ async function UsersList({ searchParams }: { searchParams: PageProps["searchPara
     classOptions(user.institutionId, scopedDeptId),
   ]);
 
-  const canImpersonate = can(user, "users.impersonate") && !user.impersonator;
+  const canImpersonate = can(user, "users.impersonate");
   const pages = Math.max(1, Math.ceil(res.total / res.pageSize));
 
   const qs = (p: number) => {
